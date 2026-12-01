@@ -168,10 +168,15 @@ e o ponto em B passa a ser a entrada efetiva de B.
 
 Dois parâmetros novos no objeto de texto, gravados no id como os demais:
 
-- **Limite do vão** (mm). Vazio desliga a ligação automática. É o padrão para
-  textos novos e existentes.
+- **Limite do vão** (mm). Vazio desliga a ligação automática.
 - **Modo da ligação**: salto (padrão) ou corrido, com os mesmos significados
   de `Join::Jump` e `Join::Run`.
+
+Todo texto criado a partir desta mudança, digitado na tela ou pelo agente,
+já nasce com a ligação ligada: limite de 3 mm, modo salto. O usuário pediu
+que a ligação pelo ponto mais próximo fosse o padrão dos textos. Os textos
+que já estão em documentos salvos continuam desligados, para que um bordado
+pronto não mude ao ser reaberto; quem quiser liga a opção no texto.
 
 Com a ligação ligada:
 
@@ -268,7 +273,8 @@ coberto.
 - Tolerância de 1,5 mm para a saída.
 - `join` passa a ligar pelo ponto mais próximo também em documentos
   existentes.
-- Ligação automática de letras desligada por padrão.
+- Ligação automática de letras ligada em textos novos, com limite de 3 mm e
+  modo salto; textos já salvos continuam desligados.
 - Com a ligação ligada, as letras são bordadas na ordem do texto.
 - Caminho escondido, quando existe dentro do limite, vence o salto.
 - Uma letra com `Jump` ou `Run` marcados sai pelo ponto mais próximo mesmo com
