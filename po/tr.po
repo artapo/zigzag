@@ -1095,7 +1095,7 @@ msgstr "Motif"
 msgid "Manual"
 msgstr "Elle"
 
-#: src/studio/mcp_chip.rs src/studio/settings.rs src/studio/simplify.rs src/studio/widgets.rs
+#: src/studio/dock.rs src/studio/mcp_chip.rs src/studio/settings.rs src/studio/simplify.rs src/studio/widgets.rs
 msgid "Off"
 msgstr "Kapalı"
 
@@ -4323,12 +4323,28 @@ msgid "ZigZag decides: sewn across a short gap or one that's hidden, cut otherwi
 msgstr "ZigZag karar verir: kısa veya gizli bir boşluk boyunca dikilir, aksi halde kesilir"
 
 #: src/studio/dock.rs
-msgid "Never cut after this object: the needle is carried to the next one, leaving a loose thread (tied at both ends) to snip by hand"
-msgstr "Bu nesneden sonra asla kesme: iğne sonrakine taşınır ve elle kesilecek (iki ucu sağlamlaştırılmış) boşta bir iplik bırakır"
+msgid "Never cut after this object: the needle is carried to the next one, from the nearest points, leaving a loose thread (tied at both ends) to snip by hand"
+msgstr "Bu nesneden sonra asla kesme: iğne en yakın noktalardan sonrakine taşınır ve elle kesilecek (iki ucu sağlamlaştırılmış) boşta bir iplik bırakır"
 
 #: src/studio/dock.rs
-msgid "Never cut after this object: the thread is sewn straight to the next one. It shows unless something sewn later covers it"
-msgstr "Bu nesneden sonra asla kesme: iplik sonrakine kadar düz dikilir. Sonradan dikilen bir şey örtmedikçe görünür"
+msgid "Never cut after this object: the thread is sewn straight to the next one, from the nearest points. It shows unless something sewn later covers it"
+msgstr "Bu nesneden sonra asla kesme: iplik en yakın noktalardan sonrakine kadar düz dikilir. Sonradan dikilen bir şey örtmedikçe görünür"
+
+#: src/studio/dock.rs
+msgid "Link Letters"
+msgstr "Harfleri Bağla"
+
+#: src/studio/dock.rs
+msgid "Each letter is left to the planner: cut, unless a hidden way is found"
+msgstr "Her harf planlayıcıya bırakılır: gizli bir yol bulunmadıkça kesilir"
+
+#: src/studio/dock.rs
+msgid "Letters up to this far apart are joined by a jump from the nearest points; farther ones are cut"
+msgstr "Birbirinden bu kadar uzağa kadar olan harfler en yakın noktalardan atlamayla bağlanır; daha uzaktakiler kesilir"
+
+#: src/studio/dock.rs
+msgid "Letters up to this far apart are joined by a run sewn straight across from the nearest points; farther ones are cut"
+msgstr "Birbirinden bu kadar uzağa kadar olan harfler en yakın noktalardan düz dikilen bir düz dikişle bağlanır; daha uzaktakiler kesilir"
 
 #: src/studio/dock.rs
 msgid "Click on the object's outline where it should start sewing. Esc cancels."
@@ -9359,3 +9375,19 @@ msgstr "{host} yeniden sorulsun"
 msgid "Connect {name}"
 msgstr "Bağlan: {name}"
 
+
+#: src/studio/dock.rs
+msgid "Inset"
+msgstr "İç pay"
+
+#: src/studio/dock.rs
+msgid "How far inside the edge the underlay runs; 0 puts it on the edge"
+msgstr "Alt dikişin kenardan ne kadar içeriden geçtiği; 0 kenarın üstüne koyar"
+
+#: src/studio/machines.rs
+msgid "New Links"
+msgstr "Yeni bağlar"
+
+#: src/studio/machines.rs
+msgid "How the letters of a text you add from now on are linked: Off, or joined by a Jump or a Run when they are no farther apart than the limit, cut past it. Texts already in the design keep theirs (see Link Letters in the Stitch panel). Saved with the design."
+msgstr "Bundan sonra eklediğiniz bir metnin harflerinin nasıl bağlanacağı: Kapalı, ya da aralarındaki mesafe sınırı geçmiyorsa Atlama veya Koşu ile bağlanır, aşarsa kesilir. Tasarımda zaten olan metinler kendi ayarını korur (Dikiş panelindeki Harfleri Bağla'ya bakın). Tasarımla birlikte kaydedilir."

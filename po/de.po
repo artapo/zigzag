@@ -1095,7 +1095,7 @@ msgstr "Motiv"
 msgid "Manual"
 msgstr "Manuell"
 
-#: src/studio/mcp_chip.rs src/studio/settings.rs src/studio/simplify.rs src/studio/widgets.rs
+#: src/studio/dock.rs src/studio/mcp_chip.rs src/studio/settings.rs src/studio/simplify.rs src/studio/widgets.rs
 msgid "Off"
 msgstr "Aus"
 
@@ -4323,12 +4323,28 @@ msgid "ZigZag decides: sewn across a short gap or one that's hidden, cut otherwi
 msgstr "ZigZag entscheidet: über eine kurze oder verdeckte Lücke gestickt, sonst geschnitten"
 
 #: src/studio/dock.rs
-msgid "Never cut after this object: the needle is carried to the next one, leaving a loose thread (tied at both ends) to snip by hand"
-msgstr "Nach diesem Objekt nie schneiden: Die Nadel wird zum nächsten getragen und hinterlässt einen losen Faden (an beiden Enden vernäht), der von Hand abgeschnitten wird"
+msgid "Never cut after this object: the needle is carried to the next one, from the nearest points, leaving a loose thread (tied at both ends) to snip by hand"
+msgstr "Nach diesem Objekt nie schneiden: Die Nadel wird von den nächstgelegenen Punkten zum nächsten getragen und hinterlässt einen losen Faden (an beiden Enden vernäht), der von Hand abgeschnitten wird"
 
 #: src/studio/dock.rs
-msgid "Never cut after this object: the thread is sewn straight to the next one. It shows unless something sewn later covers it"
-msgstr "Nach diesem Objekt nie schneiden: Der Faden wird gerade zum nächsten gestickt. Er ist sichtbar, sofern ihn nichts später Gesticktes verdeckt"
+msgid "Never cut after this object: the thread is sewn straight to the next one, from the nearest points. It shows unless something sewn later covers it"
+msgstr "Nach diesem Objekt nie schneiden: Der Faden wird von den nächstgelegenen Punkten gerade zum nächsten gestickt. Er ist sichtbar, sofern ihn nichts später Gesticktes verdeckt"
+
+#: src/studio/dock.rs
+msgid "Link Letters"
+msgstr "Buchstaben verbinden"
+
+#: src/studio/dock.rs
+msgid "Each letter is left to the planner: cut, unless a hidden way is found"
+msgstr "Jeder Buchstabe bleibt der Planung überlassen: geschnitten, sofern kein verdeckter Weg gefunden wird"
+
+#: src/studio/dock.rs
+msgid "Letters up to this far apart are joined by a jump from the nearest points; farther ones are cut"
+msgstr "Buchstaben bis zu diesem Abstand werden von den nächstgelegenen Punkten aus mit einem Sprung verbunden; weiter entfernte werden geschnitten"
+
+#: src/studio/dock.rs
+msgid "Letters up to this far apart are joined by a run sewn straight across from the nearest points; farther ones are cut"
+msgstr "Buchstaben bis zu diesem Abstand werden von den nächstgelegenen Punkten aus mit einem gerade gestickten Geradstich verbunden; weiter entfernte werden geschnitten"
 
 #: src/studio/dock.rs
 msgid "Click on the object's outline where it should start sewing. Esc cancels."
@@ -9359,3 +9375,19 @@ msgstr "{host} erneut fragen"
 msgid "Connect {name}"
 msgstr "{name} verbinden"
 
+
+#: src/studio/dock.rs
+msgid "Inset"
+msgstr "Abstand"
+
+#: src/studio/dock.rs
+msgid "How far inside the edge the underlay runs; 0 puts it on the edge"
+msgstr "Wie weit innerhalb des Rands die Unterlage verläuft; 0 legt sie auf den Rand"
+
+#: src/studio/machines.rs
+msgid "New Links"
+msgstr "Neu verbinden"
+
+#: src/studio/machines.rs
+msgid "How the letters of a text you add from now on are linked: Off, or joined by a Jump or a Run when they are no farther apart than the limit, cut past it. Texts already in the design keep theirs (see Link Letters in the Stitch panel). Saved with the design."
+msgstr "Wie die Buchstaben eines Textes verbunden werden, den du ab jetzt hinzufügst: Aus, oder durch einen Sprung oder Lauf verbunden, wenn sie höchstens so weit auseinander liegen wie das Limit, darüber getrennt. Texte, die schon im Design sind, behalten ihre Einstellung (siehe Buchstaben verbinden im Stich-Bereich). Wird mit dem Design gespeichert."

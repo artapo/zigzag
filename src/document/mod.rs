@@ -94,6 +94,10 @@ pub struct Settings {
     /// Satins narrower than this on average (mm) get a warning. How narrow
     /// a column still sews cleanly depends on the fabric and the thread.
     pub narrow_satin_mm: f64,
+    /// The letter link new texts get ([`crate::params::Params::link`]):
+    /// None leaves it to [`crate::params::DEFAULT_LINK`]; Some(None) is
+    /// no linking. Texts already in the design keep theirs.
+    pub text_link: Option<Option<(f64, crate::params::Join)>>,
     /// Which chats with the studio's agent are this design's: a random id,
     /// given the first time it has one (the chats themselves are kept on
     /// the computer, not in the file). Says nothing about anyone.
@@ -168,6 +172,7 @@ impl Default for Settings {
             min_stitch_mm: DEFAULT_MIN_STITCH_MM,
             lock: Lock::default(),
             narrow_satin_mm: DEFAULT_NARROW_SATIN_MM,
+            text_link: None,
             chats: None,
         }
     }
@@ -205,6 +210,11 @@ impl Settings {
                 }
                 "lock" => s.lock = Lock::parse(v).unwrap_or_default(),
                 "chats" if is_chats_id(v) => s.chats = Some(v.into()),
+                "textlink" => {
+                    // (The same words a text's own link has in its id.)
+                    let link = crate::params::Params::parse(&format!("t_link={v}")).link;
+                    s.text_link = if v == "off" { Some(None) } else { link.map(Some) };
+                }
                 "narrowsatin" => {
                     if let Some(m) = v.parse::<f64>().ok().filter(|m| m.is_finite()) {
                         s.narrow_satin_mm =
@@ -265,6 +275,14 @@ impl Settings {
                 crate::params::fmt_num(self.narrow_satin_mm)
             ));
         }
+        match self.text_link {
+            None => {}
+            Some(None) => s.push_str(" textlink=off"),
+            Some(Some((mm, how))) => {
+                let c = if how == crate::params::Join::Run { 'r' } else { 'j' };
+                s.push_str(&format!(" textlink={}{c}", crate::params::fmt_num(mm)));
+            }
+        }
         if let Some(id) = self.chats.as_deref().filter(|v| is_chats_id(v)) {
             s.push_str(&format!(" chats={id}"));
         }
@@ -272,6 +290,10 @@ impl Settings {
     }
     pub fn fabric(&self) -> Fabric {
         *Fabric::by_id(&self.fabric).unwrap_or(Fabric::standard())
+    }
+    /// The letter link a new text gets.
+    pub fn new_text_link(&self) -> Option<(f64, crate::params::Join)> {
+        self.text_link.unwrap_or(Some(crate::params::DEFAULT_LINK))
     }
     /// What the machine file is written with.
     pub fn export_options(&self) -> crate::formats::ExportOptions {
@@ -1399,14 +1421,18 @@ impl Document {
     /// The texts whose letters say what the thread does after them, with
     /// where each glyph is: for the planner (see
     /// [`crate::design::PlanOptions::letters`]). Laid out only for those
-    /// texts: most documents have none.
+    /// texts: those with letters set by hand, or with a `link` (which new
+    /// text has by default), and no others.
     pub fn letter_marks(&self) -> Vec<(usize, Vec<crate::design::LetterMark>)> {
         self.shapes
             .iter()
             .enumerate()
             .filter_map(|(i, s)| {
-                let said = s.params.letters.as_ref().filter(|l| !l.is_empty())?;
-                let marks = self.letter_places(i, said);
+                let said = s.params.letters.as_ref().filter(|l| !l.is_empty());
+                if said.is_none() && s.params.link.is_none() {
+                    return None;
+                }
+                let marks = self.letter_places(i, said.map_or(&[], |v| v.as_slice()));
                 (!marks.is_empty()).then_some((i, marks))
             })
             .collect()
@@ -2268,6 +2294,57 @@ mod tests {
             assert_eq!(d.shapes[2].params.via, Some(vec![crate::params::LinePoint::corner(10.0, 20.0)]));
             assert_eq!(d.shapes[3].params.via, Some(vec![crate::params::LinePoint::corner(30.0, 40.0)]));
         }
+    }
+
+    #[test]
+    fn a_thread_route_moves_with_the_whole_design_only() {
+        use crate::params::LinePoint;
+        // Two rectangles; the second gets the thread by a way drawn by hand.
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm" viewBox="0 0 100 50">
+            <rect id="a" x="0" y="0" width="10" height="10" fill="#aa0000"/>
+            <rect id="b_via=10:0+20:5" x="40" y="0" width="10" height="10" fill="#aa0000"/>
+        </svg>"##;
+        let mut d = Document::from_svg(svg, "routes", None).unwrap();
+        let route = |d: &Document| d.shapes.iter().find_map(|s| s.params.via.clone());
+        let b = d.shapes.iter().position(|s| s.params.via.is_some()).unwrap();
+        // 5 mm to the right (50 drawing units): the second alone keeps its route.
+        let right = crate::geom::translation(P::new(50.0, 0.0));
+        d.transform(&[b], right).unwrap();
+        assert_eq!(route(&d), Some(vec![LinePoint::corner(10.0, 0.0), LinePoint::corner(20.0, 5.0)]));
+        // Both: the route goes with them, and is saved so.
+        d.transform(&[0, 1], right).unwrap();
+        let moved = Some(vec![LinePoint::corner(15.0, 0.0), LinePoint::corner(25.0, 5.0)]);
+        assert_eq!(route(&d), moved);
+        assert_eq!(route(&Document::from_svg(&d.to_svg().unwrap(), "routes", None).unwrap()), moved);
+    }
+
+    #[test]
+    fn a_thread_route_turns_with_its_object() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm" viewBox="0 0 100 50">
+            <rect id="b_via=10:0+20:5:-2:0:2:0" x="40" y="0" width="10" height="10" fill="#aa0000"/>
+        </svg>"##;
+        let mut d = Document::from_svg(svg, "routes", None).unwrap();
+        // 90 degrees about (5 mm, 0): (x, y) goes to (5 - y, x - 5), exact on
+        // the 0.1 mm grid a route is kept to; a handle (a reach from its
+        // point) only turns: (x, y) to (-y, x).
+        d.transform(&[0], crate::geom::rotate_about(P::new(50.0, 0.0), 90.0)).unwrap();
+        let curved = crate::params::LinePoint { x: 0.0, y: 15.0, h_in: (0.0, -2.0), h_out: (0.0, 2.0) };
+        assert_eq!(d.shapes[0].params.via, Some(vec![crate::params::LinePoint::corner(5.0, 5.0), curved]));
+    }
+
+    #[test]
+    fn the_routes_of_both_parts_of_an_element_move_with_it() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm" viewBox="0 0 100 50">
+            <rect id="both_via=10:20_stroke.via=30:40" x="40" y="5" width="10" height="10" fill="#aa0000" stroke="#aa0000"/>
+        </svg>"##;
+        let mut d = Document::from_svg(svg, "routes", None).unwrap();
+        assert_eq!(d.shapes.len(), 2);
+        // Only the fill part asked for: the element, and so the outline's route, moves.
+        let fill = d.shapes.iter().position(|s| s.part == Part::Fill).unwrap();
+        d.transform(&[fill], crate::geom::translation(P::new(50.0, 0.0))).unwrap();
+        let routes: Vec<_> = d.shapes.iter().map(|s| s.params.via.clone()).collect();
+        assert!(routes.contains(&Some(vec![crate::params::LinePoint::corner(15.0, 20.0)])), "{routes:?}");
+        assert!(routes.contains(&Some(vec![crate::params::LinePoint::corner(35.0, 40.0)])), "{routes:?}");
     }
 
     #[test]

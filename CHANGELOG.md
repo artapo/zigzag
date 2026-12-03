@@ -1,5 +1,117 @@
 # Changelog
 
+## Unreleased
+
+- Linked text: the first letter of a text that the thread comes to by a cut (a text
+  placed after another) is no longer entered at the column nearest the text before
+  where that keeps it from reaching its exit toward the next letter: Oswald's "humor"
+  placed below an Arial word entered the h on its shoulder, missed the exit by 6 mm and
+  was cut 8.7 mm from the u. It now begins with any column, as it does alone, and plans
+  with no cut inside. Kept only where that makes fewer cuts and no letter comes out worse.
+- Linked text: two letters within the link limit are now joined by a jump where the
+  nearest point of the first is on the side of one of its columns, not at a column's
+  end (Oswald's "hu" was cut 16 mm apart from the top of the h's stem, though the
+  letters are 2.7 mm apart; the last column is split to end at that point). Where
+  a split column's rest is sewn back from its far end, the thread now goes there
+  along the stitches still to come, not straight across the half already sewn
+  ("Thread shows on top" over 51 rows on Oswald's "humor", 57 on Fredoka's "Sassy").
+  Kept only where no letter comes out worse and the cuts and travel are no more.
+- A start or end marked on any letter of a text (or any outline of a shape) now stays
+  on it, and sewing begins or ends there; before, it was moved to the biggest outline.
+  Files saved before keep their meaning.
+- A satin letter or shape told where to begin or end now goes from one column to the
+  next across the inside of the letter (bending at its inner corners, never more than
+  0.3 mm outside it), a hop of up to 3 mm, or 6 mm round a corner, under the stitching
+  still to come, instead of cutting: Oswald's n begun at its left foot and ended at the right
+  leg's top is one run with any underlay (it was 3 cuts).
+- A text whose letters link now begins and ends where its start and end were set by hand
+  (they were dropped while the link was on, which is how a new text is): a single letter
+  or the first or last letter, its columns searched for an order that ends at the point.
+- Linked text: the parts of one letter (an i's dot and stem) within the link limit
+  are joined by a jump, not a cut; a cut between letters ends the letter beside the
+  next one with the cut after the letter it enters in view (an Arial E followed by
+  an l now ends at its top arm, 4 mm from the l, instead of the far corner: in one
+  five-letter word, 28 mm of travel after the cuts down to 12); and a link its letter
+  can't leave for (an Arial h to the u after it at a 4.5 mm limit) is cut the way it is at a smaller
+  limit instead of from wherever the letter ended. A satin shape told where to end
+  ends there when the point is inside a column that can be split to end at it.
+- New Links setting in the Document section (`text_link`, `text_link_gap_mm` in `set_document`): the letter link texts you add from now on start with (Off, Jump or Run and the gap), saved with the design; texts already there keep theirs. Unset is the usual 3 mm jump.
+- Satin letters: a single stroke that only curves, with no junction and no
+  corner (an s or S, a c or C, a J's hook, in faces where the cuts used to
+  split it at its bends), is now sewn as one column from terminal to
+  terminal along its spine, its stitches square across it, instead of two
+  or three columns with the stitches fanning at the joins. Only where it
+  comes out no worse (stitches off the letter, bare cloth, heaped needle
+  points, seams, skewed stitches). Saved designs with satin text sew this
+  way when reopened (the stitches change, not the text).
+- New "Underlay inset" setting per object (Advanced mode; `underlay_inset_mm` in the agent tools):
+  how far inside the edge a satin's contour and zigzag underlay, or a fill's
+  edge walk and underlay rows, run, 0 to 3 mm. Unset sews as before.
+- Satin letters (and filled shapes sewn in satin) now start square at a
+  flat end instead of fanning from a point a little below it: the stem
+  tops of a u are sewn straight across, and an i's bar and dot are plain
+  rows. Fewer heaped needle points and stitches leaning across the
+  stroke. Saved designs with satin text sew this way when reopened (the
+  stitches change, not the text).
+- Satin letters: where an arch or a bowl leaves the side of a stem (the h, n
+  and m, the u's bowl at its foot, an r's arm in some faces) the stem is now
+  one straight column from end to end and the arch ends against it, square
+  to itself and carried a millimetre into the stem: no cut at the arch's thin
+  neck, no stem fanning round the notch. Either may be sewn last, the stem
+  over the arch's end or the arch after the stem, whichever lets the letter
+  end beside the next one. Only for letters with a piece that could end
+  flat, and only where it comes out no worse. A column that already runs a
+  millimetre or more under another gets no extra lapping row. Saved designs
+  with satin text sew this way when reopened (the stitches change, not the
+  text).
+- In a linked text, a cut between two letters (their gap past the link limit)
+  now leaves a satin letter at the end of a column nearest the next one, and the
+  next begins nearest that, so the travel after the trim is about the gap
+  between the letters, not across them (Graduate "minimum": 73 mm of travel
+  after its cuts, 27 now). The h's arch may be sewn last, a stem split beside
+  it, to leave at the h's right foot. Kept for each cut only where no letter
+  is worse for it: no more cuts or jumps, bare cloth or travel, and at most a
+  few more crowded needle points. A text planned this way takes longer to
+  plan.
+- A satin with a start or an end set by hand now keeps both whatever its
+  underlay (center, contour, zigzag, any together or none): the thread begins
+  at the start point and goes to the first column hidden under it, and the
+  columns are ordered from there, with far fewer cuts inside the letter (it
+  took the underlay's own way before: some modes cut or began somewhere else).
+  A few more needle points crowd where the way in goes.
+- In a linked text, a satin letter now ends at the point nearest the next
+  letter by splitting a column in two, so an r's arm leads into the next
+  letter without a cut: fewer cuts in linked text, for a few more stitches.
+- The canvas and the stitch preview now tell a cut from a jump: a cut keeps
+  the dashed line and gets a scissors mark where the thread is cut; a jump is
+  drawn as the loose thread, in its color, from a red dot to a green one.
+- Fills and satin columns now honor where the thread should leave: an
+  exit set on an object (End, or `end_mm`) is where it finishes, and the
+  fill or satin is sewn to end there instead of wherever it happened to.
+  It's honored to within 1.5 mm, or else the piece ends as near as it
+  can.
+- Jump and Run to the next object leave from the point of the object
+  nearest the next one, and the next one begins at its nearest point, so
+  the thread covers the shortest way across. Set a start or an end by
+  hand and that point is kept.
+- A text can link its letters: Link Letters in the Stitch panel (Off, Jump
+  or Run, with how far apart letters can be, in mm). Letters within that
+  distance are sewn one after another and joined at their nearest points
+  by a jump or a run; farther ones are cut. New texts start linked, at 3
+  mm and by a jump. The Sequence panel's letters show what was decided
+  between them. Linking has a price: a linked text sewn in the order of
+  its letters can cost a cut the unlinked text avoids (satin "Happy
+  Birthday" takes 13 where it took 12), or leave one piece of a letter
+  joined by a jump when a letter is told to Jump.
+- A thread route drawn by hand (`route_mm`) turns, moves and scales with
+  the design when the whole design is moved, turned or scaled, instead of
+  staying where it was. (An object moved alone still keeps its route.)
+- The agent sets where an object starts and ends in mm (`set_object`'s
+  `start_mm` and `end_mm`), links a text's letters (`link_gap_mm`, `link`,
+  and `letters` for particular ones), reads them back in `get_design`
+  (`start_mm`, `end_mm`, and a text's `link`), and sees the links and
+  exits ZigZag chose in `get_cuts`.
+
 ## 0.1.17 — 2026-12-02
 
 - A stroke set to Satin that's wider than 8 mm is sewn in rows that turn

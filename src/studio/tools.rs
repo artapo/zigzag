@@ -30,7 +30,7 @@ To make satin stitching cleaner: measure_stitching counts what shows (stitches o
 Use batch to make several changes in one call: it is all or nothing and one undo step, each step is {\"tool\": name, \"arguments\": {…}}, and later steps can use earlier results (\"$0.added.0.name\"). \
 The person can pin numbered notes on the canvas to show where they mean: get_annotations reads them (render_preview draws them too), and resolve_note marks one done with a word on what you did. \
 To save trims where it won't be seen, set_document's blend_mm sews across gaps where the thread is close in color to what it crosses (its own thread, a lighter or darker one, or cloth of its color) and cuts where it would stand out; it needs preview_color to be the cloth's real color. review_design tries it and says what it saves. \
-To save a particular trim by hand, get_cuts lists each cut with its two ends, what a straight line between them would lie on, and the way round that shows least (least_seen_way); set_object's route_mm on the object the thread begins again on sews it that way instead (pass the way's way_mm, or your own points): keep it where it hides (on or beside something in a like color), leave a cut that has no such way, and look at what you routed close up with render_preview after. \
+To save a particular trim by hand, get_cuts lists each cut with its two ends, what a straight line between them would lie on, and the way round that shows least (least_seen_way); set_object's route_mm on the object the thread begins again on sews it that way instead (pass the way's way_mm, or your own points): keep it where it hides (on or beside something in a like color), leave a cut that has no such way, and look at what you routed close up with render_preview after. Between objects joined by a jump or a run, and between the letters of a text, ZigZag puts the exit and the entry at the nearest points by itself: don't work them out; to choose where a piece starts or ends, give start_mm or end_mm. get_cuts' links and exits show what it did. \
 To offer the person a choice (when they ask for options, alternatives or a few versions), make versions to compare side by side with the original: start_variants, then for each version make its changes and call save_variant with a short label (it keeps the version and puts the original back for the next); show_comparison shows them again or puts them away. \
 Tools that change the design return the whole object or document; pass terse: true (on a tool, or on a batch for all its steps) for a short answer instead: ok, the names of objects added, and new_problems, the design problems that weren't there before.";
 
@@ -236,6 +236,9 @@ fn text_props(new: bool) -> Value {
         "path_offset": { "type": "number", "description": "On a path: where the text starts, 0–1 along it." },
         "path_end": { "type": ["number", "null"], "description": "On a path: where the text's room ends, 0–1 along it. The text is aligned between path_offset and this, and letters that don't fit aren't sewn. Round a closed path it can be before path_offset (it goes on over the path's start), and the same as it is all the way round. null: none set." },
         "path_flip": { "type": "boolean", "description": "On a path: letters on the other side." },
+        "link_gap_mm": { "type": ["number", "null"], "description": "Link the text's letters: letters up to this far apart (mm) are joined, at their nearest points, by `link`; past it the thread is cut. Null: no linking, each letter is left to the planner (cut, unless a hidden way is found). New text: the document's text_link_gap_mm (3 unless set_document changed it)." },
+        "link": { "type": "string", "enum": ["jump", "run"], "description": "How linked letters are joined: \"jump\" (the needle is carried, a loose thread to snip) or \"run\" (sewn straight, which shows). Default: the document's text_link (jump unless set_document changed it)." },
+        "letters": { "type": "array", "description": "What the thread does after particular letters, whatever link_gap_mm says; only the letters named here change. `letter` is the glyph's 0-based index in the text: newlines and collapsed spaces have no glyph and don't count, a ligature is one glyph (get_cuts' `after_letter` / `begins_letter` use the same indices), `after` is \"trim\", \"jump\", \"run\", or null to go back to link_gap_mm.", "items": { "type": "object", "properties": { "letter": { "type": "integer", "minimum": 0 }, "after": { "type": ["string", "null"], "enum": ["trim", "jump", "run", null] } }, "required": ["letter"] } },
         "kern": { "type": "array", "description": "Pair kerning: for each, the 0-based character index and how far (mm) to move it and the rest of the line; replaces any kerning set before.", "items": { "type": "object", "properties": { "at": { "type": "integer" }, "mm": { "type": "number" } }, "required": ["at", "mm"] } }
     });
     if new {
@@ -245,6 +248,69 @@ fn text_props(new: bool) -> Value {
         p["object"] = obj_schema();
     }
     p
+}
+
+/// Put add_text's and edit_text's link fields (`link_gap_mm`, `link`,
+/// `letters`) onto a text's params. They are params, not the spec's: the
+/// text is made first and these set on the object after, so the caller
+/// checks them on a scratch `Params` before changing anything. Returns
+/// whether any was given.
+fn apply_text_link(p: &mut Params, args: &Value) -> Result<bool, String> {
+    use zigzag::params::{DEFAULT_LINK, Join, Link};
+    let mut given = false;
+    if let Some(v) = args.get("link") {
+        given = true;
+        let join = v.as_str().and_then(Join::parse).ok_or("link is \"jump\" or \"run\"")?;
+        let gap = p.link.map_or(DEFAULT_LINK.0, |l| l.0);
+        p.link = Some((gap, join));
+    }
+    match args.get("link_gap_mm") {
+        None => {}
+        Some(Value::Null) => {
+            given = true;
+            p.link = None;
+        }
+        Some(v) => {
+            given = true;
+            let gap = v
+                .as_f64()
+                .filter(|x| x.is_finite() && *x >= 0.0)
+                .ok_or("link_gap_mm must be a number of mm (0 or more) or null")?;
+            p.link = Some((gap.min(100.0), p.link.map_or(DEFAULT_LINK.1, |l| l.1)));
+        }
+    }
+    match args.get("letters") {
+        None => {}
+        Some(Value::Array(list)) => {
+            given = true;
+            let mut said = p.letters.clone().unwrap_or_default();
+            for item in list {
+                let letter = item
+                    .get("letter")
+                    .and_then(Value::as_u64)
+                    .and_then(|n| usize::try_from(n).ok())
+                    .ok_or("each of letters needs a `letter`, the glyph's 0-based index")?;
+                said.retain(|(k, _)| *k != letter);
+                match item.get("after") {
+                    None | Some(Value::Null) => {}
+                    Some(Value::String(a)) => said.push((
+                        letter,
+                        match a.as_str() {
+                            "trim" => Link::Trim,
+                            "jump" => Link::Jump,
+                            "run" => Link::Run,
+                            _ => return Err("letters' after is \"trim\", \"jump\", \"run\" or null".into()),
+                        },
+                    )),
+                    Some(_) => return Err("letters' after is \"trim\", \"jump\", \"run\" or null".into()),
+                }
+            }
+            said.sort_by_key(|(k, _)| *k);
+            p.letters = (!said.is_empty()).then_some(said);
+        }
+        Some(_) => return Err("letters must be a list of { letter, after }".into()),
+    }
+    Ok(given)
 }
 
 /// Apply text tool arguments onto a spec.
@@ -422,10 +488,10 @@ pub fn tool_specs() -> Value {
                     "repeats": { "type": ["integer", "null"], "description": "Running stitch passes over the line, 1 to 9: 1 is a single run, 3 a triple run (bolder). An even number ends back where it started." },
                     "color": { "type": ["string", "null"], "description": "Thread color #rrggbb, or null for the SVG's color." },
                     "start": { "type": ["number", "null"], "description": "Where sewing starts: 0–1 along the object's outline (fills: the outer ring from its first point; lines: from their start). Null: the planner chooses." },
-                    "end": { "type": ["number", "null"], "description": "Where sewing ends, 0–1 along the outline (the thread goes on from there to the next object)." },
+                    "end": { "type": ["number", "null"], "description": "Where sewing ends, 0–1 along the outline (the thread goes on from there to the next object). With join, the exit and the next object's entry are put at the nearest points of the two by the planner, unless end (here) or start (on the next) is set." },
                     "trim_before": { "type": ["boolean", "null"], "description": "Cut before this object if a thread is running, overriding route_mm. False allows automatic planning, overriding an inherited request if needed; null clears the explicit setting." },
                     "trim": { "type": ["boolean", "null"], "description": "Cut the thread after this object even if the next one is close. (To do the opposite, never cut after it, see join.)" },
-                    "join": { "type": ["string", "null"], "enum": ["jump", "run", null], "description": "Never cut after this object: the thread goes on to the next object in the same color block however far it is. \"jump\": the needle is carried there, leaving a loose thread (tied at both ends) to snip by hand. \"run\": sewn straight there, which shows unless something sewn later covers it. Null: the planner decides. A trim or a stop on this object, or trim_before on the next, still cuts; setting it clears trim." },
+                    "join": { "type": ["string", "null"], "enum": ["jump", "run", null], "description": "Never cut after this object: the thread goes on to the next object in the same color block however far it is, leaving this one at the point nearest the next and entering that at the point nearest this (unless end or start is set). \"jump\": the needle is carried there, leaving a loose thread (tied at both ends) to snip by hand. \"run\": sewn straight there, which shows unless something sewn later covers it. Null: the planner decides. A trim or a stop on this object, or trim_before on the next, still cuts; setting it clears trim." },
                     "route_mm": { "type": ["array", "null"], "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 6 }, "maxItems": 40, "description": "Route the thread to this object by hand, from the object sewn before it in the same thread: the points [[x, y], …] (mm from the hoop center) it's sewn through with running stitches, instead of being cut (or going the planner's way). A point it curves through is [x, y, in_x, in_y, out_x, out_y]: its two handles, each from the point (as a person leaves it, reshaping the route with the path tools). Lay it where it won't be seen: along the edge of something in a like color, under what's sewn later, down a seam. [] sews straight there. Null: the planner decides again. get_cuts says where the thread is cut and where each cut's ends are; set start (and the object before's end) to choose where the way begins and ends. A trim on the object before still cuts." },
                     "stop": { "type": ["boolean", "null"], "description": "Pause the machine after this object (to lay foam, or trim appliqué fabric)." },
                     "hidden": { "type": ["boolean", "null"], "description": "Hide the object: it isn't shown or sewn, and keeps its stitch settings for when it's shown again." },
@@ -527,7 +593,7 @@ pub fn tool_specs() -> Value {
         }),
         json!({
             "name": "add_text",
-            "description": "Add lettering in a system font: straight, or on an arc (positive arc_mm curves over the top like a badge's top text, negative along the bottom). The text stays editable with edit_text. Satin letters should be at least 5 mm tall.",
+            "description": "Add lettering in a system font: straight, or on an arc (positive arc_mm curves over the top like a badge's top text, negative along the bottom). The text stays editable with edit_text. Satin letters should be at least 5 mm tall. New text links its letters as the document says (set_document text_link, text_link_gap_mm; unset: a jump between letters up to 3 mm apart, at their nearest points, a cut past that); link_gap_mm and link set this text's own.",
             "inputSchema": {
                 "type": "object",
                 "properties": text_props(true),
@@ -588,6 +654,8 @@ pub fn tool_specs() -> Value {
                     "machine": { "type": "string", "description": "The machine the design is for: an id or name from list_machines, or \"none\". The machine is the app's, not each document's: every open document and new one is set up for it, as when the user chooses one. Sets the hoop to the machine's default (a design already in one of its hoops stays there) unless hoop is given too, sets min_stitch_mm and lock to the machine's (the usual ones if it has none) unless given too, and makes the machine's file format the default for export." },
                     "min_stitch_mm": { "type": "number", "description": "No stitch shorter than this (0.1 to 1 mm; 0.1 is the usual), for machines that drop short stitches. Fill rows closer together than this are sewn in alternating passes and other short stitches merged, in the plan and in exported files. Choosing a machine sets it." },
                     "narrow_satin_mm": { "type": "number", "description": "Satins narrower than this on average (mm) get a too-narrow warning from the checks; 1 is the usual, 0 never warns. Set it to what sews cleanly on the fabric (0 to 3). Stitches don't depend on it." },
+                    "text_link_gap_mm": { "type": ["number", "null"], "description": "The link new texts get (add_text): letters up to this far apart (0 to 100 mm) are joined, at their nearest points, by text_link; 3 is the usual. Null: new texts aren't linked. Texts already in the design keep theirs (edit_text changes one)." },
+                    "text_link": { "type": "string", "enum": ["jump", "run", "off"], "description": "How new texts join linked letters: \"jump\" (usual), \"run\" (sewn straight, which shows) or \"off\" (no linking, same as text_link_gap_mm null). Only new texts; existing ones keep theirs." },
                     "lock": { "type": "object", "description": "The lock (tie-in and tie-off) stitches in exported files: style back (back and forth), triangle or none; each stitch's length (0.2 to 2 mm, never shorter than min_stitch_mm); how many (twos for back, threes for triangle). The usual is back, 0.4 mm, 4. Choosing a machine sets it.", "properties": { "style": { "type": "string", "enum": ["back", "triangle", "none"] }, "length_mm": { "type": "number" }, "count": { "type": "integer" } } },
                     "hoop": { "type": "string", "description": format!("The hoop's sewing field, width by height in mm. Standard hoops: {}. Any other size is a custom hoop, e.g. 150x220 (each side 10 to 1000 mm).", hoops.join(", ")) },
                     "remove_overlaps": { "type": "boolean", "description": "Skip fill hidden under later objects." },
@@ -608,7 +676,7 @@ pub fn tool_specs() -> Value {
         }),
         json!({
             "name": "render_preview",
-            "description": "Render the stitches as they'll be sewn (PNG), on the preview fabric color with the hoop outline. With artwork true, render the drawing itself (the shapes as drawn, in their thread colors) instead, to tell a crude drawing from detail the stitching loses. Zoom in with region or object to check small details closely.",
+            "description": "Render the stitches as they'll be sewn (PNG), on the preview fabric color with the hoop outline. With artwork true, render the drawing itself (the shapes as drawn, in their thread colors) instead, to tell a crude drawing from detail the stitching loses. Zoom in with region or object to check small details closely. Moves between runs of stitches are marked (unless show_jumps is false): a cut is a dashed gray line with a small scissors mark where the thread is cut; a jump (thread carried across uncut) is a solid line in the thread color with a red dot where it starts and a green dot where it ends.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -715,7 +783,7 @@ pub fn tool_specs() -> Value {
         }),
         json!({
             "name": "get_cuts",
-            "description": "Where the thread is cut as the design stands, in sewing order: for each cut, the object it's cut after and the one it starts again on (same thread), where the thread leaves and where it begins again (mm from the hoop center), and how far apart those are. To save one by hand, give the object it begins on a route_mm (set_object): a way for the thread to be sewn there out of sight. Also the ways already routed by hand and the gaps blended across (set_document's blend_mm).",
+            "description": "Where the thread is cut as the design stands, in sewing order: for each cut, the object it's cut after and the one it starts again on (same thread), where the thread leaves and where it begins again (mm from the hoop center), and how far apart those are. To save one by hand, give the object it begins on a route_mm (set_object): a way for the thread to be sewn there out of sight. Also the ways already routed by hand and the gaps blended across (set_document's blend_mm). `links` lists where the thread goes on between objects or letters without a cut (how: jump, run, routed or hidden), and `exits` each exit point ZigZag aimed for against where the thread did leave (miss_mm).",
             "inputSchema": { "type": "object", "properties": {} },
             "annotations": { "readOnlyHint": true }
         }),
@@ -1345,15 +1413,19 @@ fn rails_count(s: &zigzag::svg::Shape) -> usize {
     }
 }
 
-/// More of `set_object`'s settings, its motif's among them, added to its
-/// schema (a `json!` that big runs out of macro recursion).
+/// More of `set_object`'s settings, its motif's among them (and start_mm and
+/// end_mm), added to its schema (a `json!` that big runs out of macro
+/// recursion).
 fn with_more_props(mut tool: Value) -> Value {
     let extra = json!({
         "fill_underlay": { "description": "Fill underlay passes: \"walk\", a run just inside the edge, and \"rows\", sparse rows across the fill's. Or \"auto\": what the fabric needs, rows on standard and both on the others. An empty list is none.", "oneOf": [{ "type": "array", "items": { "type": "string", "enum": ["walk", "rows"] } }, { "type": "string", "enum": ["auto"] }] },
         "motif": { "description": "A motif, drawn by you: a few open lines, repeated over the shape on a tile grid. On a fill it's a patterned fill (Program Split): the rows stay a solid fill and the needle also goes down wherever a row crosses a motif line, so the motif shows as a texture; lines running along the rows (the fill's angle) don't show. On kind motif, copies are sewn as rows of open running stitch, each copy's last point joined straight to the next copy's first, one tile to the right: draw it from its left edge to its right at the same height to chain cleanly (a wave, a zigzag, a loop). Give the lines in mm, [[[x, y], …], …], y down, laid out from their top-left corner; or SVG path data in mm (\"M0 2 C1 0 2 0 3 2\"); or the name of an object whose path becomes the motif (draw it first with add_svg, then delete it); null removes it. The result's motif_problems says what won't sew as drawn. Look at it with render_preview.", "oneOf": [{ "type": "array", "items": { "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }, "minItems": 2 }, "maxItems": 40 }, { "type": "string" }, { "type": "integer" }, { "type": "null" }] },
+        "underlay_inset_mm": { "type": ["number", "null"], "description": "How far inside the shape's edge the underlay runs, 0 to 3 mm (0: on the edge; null: the stock 0.4). Satin: the contour and zigzag underlay (the center walk is on the middle), held to a quarter of the column's width so the two sides never cross. Fill: the underlay rows and edge walk. A tighter inset keeps the underlay from showing through at the edge; a looser one, from pushing the edge out." },
         "tile_mm": { "type": ["array", "null"], "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "The motif's tile [width, height] in mm: how far apart its copies are (2 to 50). Null: the motif's own size, so copies touch." },
         "layout": { "type": ["string", "null"], "enum": ["grid", "brick", "brickcol", "hex", "hexcol", null], "description": "How the motif's tiles are laid out: grid, brick (every other row shifted half a tile; the default), brickcol (columns shifted), hex or hexcol." },
         "direction_mm": { "description": "Fill: a direction line its rows follow instead of one angle (along a leaf, round a bend, in waves): the points [[x, y], …] (mm from the hoop center) of a line laid across or along the fill, two to 64 of them; a point it curves through is [x, y, in_x, in_y, out_x, out_y], its two handles each from the point. The rows lie along the line where it passes and turn with it. Two plain points are just an angle. \"follow\": the line is laid down the middle of the shape, end to end, so the rows run the way the shape does (Follow Shape; not for a ring, which has no ends). [] or null: no line, rows straight at the fill's angle (Sew Straight). get_design gives a fill's line back as `direction_mm`.", "oneOf": [{ "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 6 }, "maxItems": 64 }, { "type": "string", "enum": ["follow"] }, { "type": "null" }] },
+        "start_mm": { "type": ["array", "null"], "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Where sewing starts, as a point [x, y] in mm from the hoop center: moved to the nearest point of the object's outline, and kept as start. Null: the planner chooses." },
+        "end_mm": { "type": ["array", "null"], "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Where sewing ends, as a point [x, y] in mm from the hoop center: moved to the nearest point of the object's outline, and kept as end. Null: the planner chooses (for a join or a link, the point nearest the next object)." },
     });
     if let (Some(props), Value::Object(extra)) =
         (tool["inputSchema"]["properties"].as_object_mut(), extra)
@@ -1550,6 +1622,7 @@ impl Studio {
                 }
                 settings.insert("length_mm".into(), json!(p.fill_len(&f)));
                 settings.insert("pull_mm".into(), json!(p.fill_pull(&f)));
+                settings.insert("underlay_inset_mm".into(), json!(p.underlay_inset_mm()));
                 // (What's sewn: none under a fill that fades.)
                 let passes = p.fill_underlay_for(&f);
                 settings.insert("underlay".into(), json!(passes != 0));
@@ -1581,6 +1654,7 @@ impl Studio {
                 }
                 settings.insert("spacing_mm".into(), json!(p.satin_spacing(&f)));
                 settings.insert("pull_mm".into(), json!(p.satin_pull(&f)));
+                settings.insert("underlay_inset_mm".into(), json!(p.underlay_inset_mm()));
                 settings.insert("satin_underlay".into(), json!(names));
                 settings.insert(
                     "satin_underlay_auto".into(),
@@ -1680,8 +1754,10 @@ impl Studio {
             settings.insert("motif_problems".into(), json!(problems));
         }
         if kind != Kind::Skip {
+            // (A fraction of the main outline; one on another outline
+            // shows only as start_mm or end_mm.)
             for (k, v) in [("start", p.start), ("end", p.end)] {
-                if let Some(t) = v {
+                if let Some(t) = v.filter(|&t| t < 1.0) {
                     settings.insert(k.into(), json!(t));
                 }
             }
@@ -1732,6 +1808,18 @@ impl Studio {
         // that would make them again isn't made without knowing.)
         if s.stitches.is_some() && kind != Kind::Skip {
             out["stitches_edited_by_hand"] = json!(true);
+        }
+        // Where it starts and ends, when marked, as the points start and
+        // end stand for; and what a text links its letters by.
+        if kind != Kind::Skip {
+            for (k, v) in [("start_mm", p.start), ("end_mm", p.end)] {
+                if let Some(q) = v.and_then(|t| zigzag::design::outline_at(&s.geometry, t)) {
+                    out[k] = json!([mm(q.x / 10.0), mm(q.y / 10.0)]);
+                }
+            }
+        }
+        if self.doc.is_lettering(i) {
+            out["link"] = p.link.map_or(Value::Null, |(gap, by)| json!({ "gap_mm": gap, "by": by.name() }));
         }
         out
     }
@@ -2126,6 +2214,106 @@ impl Studio {
         (Value::Array(crosses), way)
     }
 
+    /// `get_cuts`' `links` and `exits`: where the thread goes on from one
+    /// object, or one letter of a text, to the next without a cut, and
+    /// each exit point aimed for against where the thread left it.
+    fn links_and_exits_json(&self, at: &dyn Fn(P) -> Value) -> (Vec<Value>, Vec<Value>) {
+        use zigzag::design::TravelHow;
+        let d = &self.design;
+        let name = |i: usize| self.names.get(i).cloned().unwrap_or_default();
+        // The letter of text `i` a point is in (None for anything else).
+        let letter = |i: usize, q: P| {
+            self.doc
+                .is_lettering(i)
+                .then(|| zigzag::design::letter_at(&self.doc.letter_places(i, &[]), q))
+                .flatten()
+        };
+        let mut links = Vec::new();
+        let mut link = |how: &str, from: P, to: P, after: Option<usize>, before: Option<usize>| {
+            let (la, lb) = (
+                after.and_then(|i| letter(i, from)),
+                before.and_then(|i| letter(i, to)),
+            );
+            // (Inside one object, or one letter of a text, it isn't a link.)
+            if after == before && la == lb {
+                return;
+            }
+            let mut l = json!({
+                "how": how,
+                "after": after.map(name),
+                "begins_on": before.map(name),
+                "from_mm": at(from),
+                "to_mm": at(to),
+                "gap_mm": mm(from.dist(to) / 10.0),
+            });
+            if let Some(k) = la {
+                l["after_letter"] = json!(k);
+            }
+            if let Some(k) = lb {
+                l["begins_letter"] = json!(k);
+            }
+            links.push(l);
+        };
+        // A jump has no stitches to show for it: the run just doesn't begin
+        // with a cut.
+        for (b, block) in d.blocks.iter().enumerate() {
+            for (r, run) in block.runs.iter().enumerate() {
+                if r == 0 || run.trim_before {
+                    continue;
+                }
+                let (Some(&from), Some(&to)) = (block.runs[r - 1].pts.last(), run.pts.first())
+                else {
+                    continue;
+                };
+                let spans = |r: usize| d.stitch_shapes.get(b).and_then(|x| x.get(r));
+                let after = spans(r - 1).and_then(|s| s.last()).map(|s| s.1);
+                let before = spans(r).and_then(|s| s.first()).map(|s| s.1);
+                link("jump", from, to, after, before);
+            }
+        }
+        // What's sewn through: the travels from one object, or letter, to
+        // the next.
+        for t in &d.travels {
+            let Some(run) = d.blocks.get(t.block).and_then(|b| b.runs.get(t.run)) else {
+                continue;
+            };
+            let (Some(&from), Some(&to)) = (run.pts.get(t.from), run.pts.get(t.to)) else {
+                continue;
+            };
+            // (Whose stitches the thread leaves: the last place at or before
+            // its point. The travel itself counts as the next shape's.)
+            let after = d
+                .stitch_shapes
+                .get(t.block)
+                .and_then(|x| x.get(t.run))
+                .and_then(|s| s.iter().rev().find(|s| s.0 <= t.from))
+                .map(|s| s.1);
+            let how = match t.how {
+                TravelHow::Open => "run",
+                TravelHow::Routed => "routed",
+                _ => "hidden",
+            };
+            link(how, from, to, after, Some(t.shape));
+        }
+        let exits = d
+            .exits
+            .iter()
+            .map(|x| {
+                let mut e = json!({
+                    "object": name(x.shape),
+                    "wanted_mm": at(x.wanted),
+                    "reached_mm": at(x.reached),
+                    "miss_mm": mm(x.wanted.dist(x.reached) / 10.0),
+                });
+                if let Some(k) = x.letter {
+                    e["letter"] = json!(k);
+                }
+                e
+            })
+            .collect();
+        (links, exits)
+    }
+
     /// `get_cuts`: where the thread is cut, and between what.
     fn cuts_json(&self) -> Value {
         let d = &self.design;
@@ -2167,8 +2355,11 @@ impl Studio {
                 cuts.push(cut);
             }
         }
+        let (links, exits) = self.links_and_exits_json(&at);
         json!({
             "cuts": cuts,
+            "links": links,
+            "exits": exits,
             "routed_by_hand": d.routes.iter().map(|(i, r)| json!({
                 "to": name(*i),
                 "way_mm": r.iter().map(|&q| at(q)).collect::<Vec<_>>(),
@@ -2176,7 +2367,7 @@ impl Studio {
             "blended_gaps": d.blends.iter().map(|w| json!({
                 "way_mm": w.iter().map(|&q| at(q)).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
-            "note": "A cut between two objects is saved by giving the one it begins on a route_mm; one inside an object (same_object) is the document's connect_mm, blend_mm or over_sewn to save. straight_crosses is what the thread would lie on sewn straight across (shows: 0 can't be seen, 1 as plain as it gets). least_seen_way is the way round that shows least: pass its way_mm as route_mm to take it, or set blend_mm to at least its needs_blend_mm for the planner to take it (and others like it) by itself. No least_seen_way: every way crosses something the thread stands out on, and the cut is better kept.",
+            "note": "links are where the thread goes on between objects, or between letters of a text, without a cut (how: jump, run, routed by hand, or hidden under stitching; from_mm and to_mm are the exit and the entry, which ZigZag puts at the nearest points); exits is each exit point aimed for against where the thread left it (miss_mm). A cut between two objects is saved by giving the one it begins on a route_mm; one inside an object (same_object) is the document's connect_mm, blend_mm or over_sewn to save. straight_crosses is what the thread would lie on sewn straight across (shows: 0 can't be seen, 1 as plain as it gets). least_seen_way is the way round that shows least: pass its way_mm as route_mm to take it, or set blend_mm to at least its needs_blend_mm for the planner to take it (and others like it) by itself. No least_seen_way: every way crosses something the thread stands out on, and the cut is better kept.",
         })
     }
 
@@ -2234,6 +2425,7 @@ impl Studio {
                 })),
                 "min_stitch_mm": self.doc.settings.min_stitch_mm,
                 "narrow_satin_mm": self.doc.settings.narrow_satin_mm,
+                "text_link": self.doc.settings.new_text_link().map_or(Value::Null, |(gap, by)| json!({ "gap_mm": gap, "by": by.name() })),
                 "lock": zigzag::machine::profile::lock_json(self.doc.settings.lock),
                 "remove_overlaps": self.doc.settings.remove_overlaps,
                 "connect_mm": self.doc.settings.connect_mm,
@@ -2406,6 +2598,7 @@ impl Studio {
             "add_text" => {
                 let mut spec = zigzag::document::TextSpec::default();
                 apply_text_args(&mut spec, args).and_then(|_| {
+                    apply_text_link(&mut Params::default(), args)?;
                     let mut x = args.get("x_mm").and_then(Value::as_f64).unwrap_or(0.0);
                     let mut y = args.get("y_mm").and_then(Value::as_f64).unwrap_or(0.0);
                     let on = self.path_for_text(args.get("on_path"))?;
@@ -2418,6 +2611,7 @@ impl Studio {
                     let i = self
                         .add_lettering(&spec, (x, y))
                         .map_err(|e| format!("{e:#}"))?;
+                    self.set_text_link(i, args)?;
                     self.unsew_baseline(baseline);
                     self.replan_soon();
                     self.fit_view();
@@ -2430,6 +2624,7 @@ impl Studio {
                     self.names[i]
                 ))?;
                 apply_text_args(&mut spec, args)?;
+                apply_text_link(&mut Params::default(), args)?;
                 let mut baseline = None;
                 if args.get("on_path").is_some_and(Value::is_null) {
                     spec.path = None;
@@ -2445,6 +2640,8 @@ impl Studio {
                 let uid = self.doc.shapes[i].uid;
                 self.update_lettering(i, &spec)
                     .map_err(|e| format!("{e:#}"))?;
+                let i = self.doc.shapes.iter().position(|s| s.uid == uid).unwrap_or(i);
+                self.set_text_link(i, args)?;
                 self.unsew_baseline(baseline);
                 self.replan_soon();
                 let i = self
@@ -4336,6 +4533,19 @@ impl Studio {
         Ok(ToolResult::text(said.join(" ")))
     }
 
+    /// The link fields of add_text/edit_text, set on the text `i` (already
+    /// checked, so this only fails if the document does).
+    fn set_text_link(&mut self, i: usize, args: &Value) -> Result<(), String> {
+        let mut p = self.doc.shapes[i].params.clone();
+        if apply_text_link(&mut p, args)? {
+            // (Part of the step add_lettering / update_lettering took, as
+            // `unsew_baseline` is: one call, one undo.)
+            self.doc.shapes[i].params = p;
+            self.stable = self.doc.clone();
+        }
+        Ok(())
+    }
+
     fn tool_set_object(&mut self, args: &Value) -> Result<ToolResult, String> {
         let i = self.resolve(args.get("object"))?;
         let shape = &self.doc.shapes[i];
@@ -4408,6 +4618,9 @@ impl Studio {
         }
         if let Some(v) = num("pull_mm")? {
             p.pull = v.map(|x| x.clamp(0.0, 1.0));
+        }
+        if let Some(v) = num("underlay_inset_mm")? {
+            p.underlay_inset = v.map(|x| x.clamp(0.0, zigzag::params::MAX_UNDERLAY_INSET_MM));
         }
         if let Some(v) = num("width_mm")? {
             p.width = v.map(|x| x.clamp(0.3, 15.0));
@@ -4488,6 +4701,28 @@ impl Studio {
         }
         if let Some(v) = num("end")? {
             p.end = v.map(along);
+        }
+        // A point in mm, kept as where along the outline is nearest it (not
+        // an agent_set mark: it's a place, not a cut or a join).
+        for (k, slot) in [("start_mm", &mut p.start), ("end_mm", &mut p.end)] {
+            match args.get(k) {
+                None => {}
+                Some(Value::Null) => *slot = None,
+                Some(v) => {
+                    let q = v
+                        .as_array()
+                        .filter(|q| q.len() == 2)
+                        .and_then(|q| {
+                            let n = |v: &Value| v.as_f64().filter(|x| x.abs() <= 1000.0);
+                            Some(P::new(n(&q[0])? * 10.0, n(&q[1])? * 10.0))
+                        })
+                        .ok_or(format!("{k} must be a point [x, y] in mm, or null"))?;
+                    *slot = Some(
+                        zigzag::design::outline_param(&self.doc.shapes[i].geometry, q)
+                            .ok_or(format!("{} has no outline to put {k} on", self.names[i]))?,
+                    );
+                }
+            }
         }
         if let Some(v) = flag("trim_before")? {
             p.trim_before = v.and_then(|on| shape.trim_before_setting(on));
@@ -5322,6 +5557,26 @@ impl Studio {
                 .as_f64()
                 .filter(|m| zigzag::document::NARROW_SATIN_MM.contains(m))
                 .ok_or("narrow_satin_mm must be from 0 to 3")?;
+        }
+        // (Same fields as a text's own link, on the document's default for new ones.)
+        if args.get("text_link").is_some() || args.get("text_link_gap_mm").is_some() {
+            let mut p = Params { link: s.new_text_link(), ..Params::default() };
+            let mut a = serde_json::Map::new();
+            if let Some(v) = args.get("text_link_gap_mm") {
+                a.insert("link_gap_mm".into(), v.clone());
+            }
+            match args.get("text_link").map(|v| v.as_str()) {
+                None => {}
+                Some(Some("off")) => {
+                    a.insert("link_gap_mm".into(), Value::Null);
+                }
+                Some(Some(j)) => {
+                    a.insert("link".into(), j.into());
+                }
+                Some(None) => return Err("text_link is \"jump\", \"run\" or \"off\"".into()),
+            }
+            apply_text_link(&mut p, &Value::Object(a)).map_err(|e| e.replace("link_gap_mm", "text_link_gap_mm"))?;
+            s.text_link = Some(p.link);
         }
         if let Some(v) = args.get("lock") {
             s.lock = zigzag::machine::profile::lock_from(v, s.lock).ok_or(
@@ -7184,6 +7439,113 @@ mod tests {
         serde_json::from_str(&text(&r)).unwrap_or(Value::Null)
     }
 
+    /// Two 20 mm squares of one color: "a" on the left and "b" on the right, 30 mm apart.
+    const TWO: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm" viewBox="0 0 100 50">
+        <rect id="a" x="0" y="15" width="20" height="20" fill="#336699"/>
+        <rect id="b" x="50" y="15" width="20" height="20" fill="#336699"/>
+    </svg>"##;
+
+    fn studio_with(svg: &str) -> Studio {
+        let mut s = Studio::with_file(None, None);
+        s.set_document(zigzag::document::Document::from_svg(svg, "t", None).unwrap());
+        s.replan();
+        s
+    }
+
+    #[test]
+    fn set_object_end_mm_snaps_to_the_outline() {
+        let mut s = studio_with(TWO);
+        let at = |s: &Studio, n: &str| s.names.iter().position(|x| x == n).unwrap();
+        // A point off the outline of "a": kept as the outline point nearest it.
+        let r = s.run_tool("set_object", &json!({ "object": "a", "end_mm": [-12.0, 0.0] }));
+        assert!(!r.is_error, "{r:?}");
+        let sh = &s.doc.shapes[at(&s, "a")];
+        assert_eq!(sh.params.end, zigzag::design::outline_param(&sh.geometry, P::new(-120.0, 0.0)));
+        let v = ok(s.run_tool("get_design", &json!({})));
+        assert!(v["objects"][at(&s, "a")]["end_mm"].is_array());
+        let r = s.run_tool("set_object", &json!({ "object": "a", "end_mm": null }));
+        assert!(!r.is_error);
+        assert_eq!(s.doc.shapes[at(&s, "a")].params.end, None);
+    }
+
+    #[test]
+    fn add_text_links_by_default_and_edit_text_changes_it() {
+        let mut s = Studio::with_file(None, None);
+        ok(s.run_tool("add_text", &json!({ "text": "Elisa" })));
+        s.replan();
+        let i = (0..s.doc.shapes.len()).find(|&k| s.doc.is_lettering(k)).unwrap();
+        assert_eq!(s.doc.shapes[i].params.link, Some(zigzag::params::DEFAULT_LINK));
+        let v = ok(s.run_tool("get_design", &json!({})));
+        assert_eq!(v["objects"][i]["link"]["by"], "jump");
+        s.run_tool("edit_text", &json!({ "object": i, "link_gap_mm": 2.5, "link": "run" }));
+        assert_eq!(s.doc.shapes[i].params.link, Some((2.5, zigzag::params::Join::Run)));
+        s.run_tool("edit_text", &json!({ "object": i, "letters": [{ "letter": 0, "after": "trim" }] }));
+        assert_eq!(s.doc.shapes[i].params.letters, Some(vec![(0, zigzag::params::Link::Trim)]));
+        s.run_tool("edit_text", &json!({ "object": i, "link_gap_mm": null }));
+        assert_eq!(s.doc.shapes[i].params.link, None);
+        let bad = s.run_tool("edit_text", &json!({ "object": i, "link": "hop" }));
+        assert!(bad.is_error);
+    }
+
+    #[test]
+    fn set_document_sets_the_link_new_texts_get() {
+        use zigzag::params::{DEFAULT_LINK, Join};
+        let mut s = Studio::with_file(None, None);
+        let v = ok(s.run_tool("get_design", &json!({})));
+        assert_eq!(v["document"]["text_link"]["gap_mm"], DEFAULT_LINK.0);
+        ok(s.run_tool("add_text", &json!({ "text": "Elisa" })));
+        let old = (0..s.doc.shapes.len()).find(|&k| s.doc.is_lettering(k)).unwrap();
+        ok(s.run_tool("set_document", &json!({ "text_link_gap_mm": 1.5, "text_link": "run" })));
+        assert_eq!(s.doc.settings.text_link, Some(Some((1.5, Join::Run))));
+        let v = ok(s.run_tool("get_design", &json!({})));
+        assert_eq!(v["document"]["text_link"], json!({ "gap_mm": 1.5, "by": "run" }));
+        ok(s.run_tool("add_text", &json!({ "text": "Bo" })));
+        let new = s.doc.shapes.len() - 1;
+        assert_eq!(s.doc.shapes[new].params.link, Some((1.5, Join::Run)));
+        assert_eq!(s.doc.shapes[old].params.link, Some(DEFAULT_LINK));
+        ok(s.run_tool("set_document", &json!({ "text_link": "off" })));
+        assert_eq!(s.doc.settings.text_link, Some(None));
+        let v = ok(s.run_tool("get_design", &json!({})));
+        assert!(v["document"]["text_link"].is_null());
+        assert!(s.run_tool("set_document", &json!({ "text_link": "hop" })).is_error);
+        assert!(s.run_tool("set_document", &json!({ "text_link_gap_mm": -1 })).is_error);
+    }
+
+    #[test]
+    fn adding_or_editing_a_text_with_a_link_is_one_undo_step() {
+        let mut s = Studio::with_file(None, None);
+        ok(s.run_tool("add_text", &json!({ "text": "Elisa", "link_gap_mm": null })));
+        assert_eq!(s.undo.len(), 1);
+        s.apply_history(crate::app::History::Undo);
+        assert!(s.doc.shapes.is_empty(), "one undo takes the text away");
+        ok(s.run_tool("add_text", &json!({ "text": "Elisa" })));
+        let undo = s.undo.len();
+        ok(s.run_tool("edit_text", &json!({ "object": 0, "text": "Eli", "link_gap_mm": 2.0 })));
+        assert_eq!(s.undo.len(), undo + 1);
+    }
+
+    #[test]
+    fn get_cuts_names_the_letters_a_text_links() {
+        let mut s = Studio::with_file(None, None);
+        ok(s.run_tool("add_text", &json!({ "text": "Elisa", "link_gap_mm": 20 })));
+        s.replan();
+        let v = ok(s.run_tool("get_cuts", &json!({})));
+        let links = v["links"].as_array().unwrap();
+        assert!(!links.is_empty(), "{v}");
+        assert!(links.iter().all(|l| l["after_letter"] != l["begins_letter"]), "{v}");
+    }
+
+    #[test]
+    fn get_cuts_lists_jumps_and_exits() {
+        let mut s = studio_with(TWO);
+        ok(s.run_tool("set_object", &json!({ "object": "a", "join": "jump" })));
+        s.replan();
+        let v = ok(s.run_tool("get_cuts", &json!({})));
+        assert!(v["links"].as_array().unwrap().iter().any(|l| l["how"] == "jump" && l["after"] == "a" && l["begins_on"] == "b"));
+        let exit = &v["exits"].as_array().unwrap()[0];
+        assert!(exit["miss_mm"].as_f64().unwrap() <= 1.5);
+    }
+
     #[test]
     fn place_file_adds_a_machine_file_as_one_group_named_for_it() {
         use zigzag::design::{Block, Design, Run};
@@ -8780,6 +9142,23 @@ mod tests {
         let lines = names("lines_on_ground");
         assert!(lines.iter().any(|n| n.starts_with("Road")), "{v}");
         assert!(!lines.iter().any(|n| n.starts_with("Eye")), "on the flower: {v}");
+    }
+
+    #[test]
+    fn underlay_inset_is_set_clamped_and_reported() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="30mm" viewBox="0 0 60 30">
+            <rect id="leaf" x="5" y="5" width="20" height="20" fill="#206020"/>
+        </svg>"##;
+        let mut s = Studio::with_file(None, None);
+        s.set_document(zigzag::document::Document::from_svg(svg, "t", None).unwrap());
+        assert_eq!(s.object_json(0)["settings"]["underlay_inset_mm"], json!(0.4));
+        ok(s.run_tool("set_object", &json!({ "object": 0, "underlay_inset_mm": 0.8 })));
+        assert_eq!(s.doc.shapes[0].params.underlay_inset, Some(0.8));
+        assert_eq!(s.object_json(0)["settings"]["underlay_inset_mm"], json!(0.8));
+        ok(s.run_tool("set_object", &json!({ "object": 0, "underlay_inset_mm": 9 })));
+        assert_eq!(s.doc.shapes[0].params.underlay_inset, Some(3.0));
+        ok(s.run_tool("set_object", &json!({ "object": 0, "underlay_inset_mm": null })));
+        assert_eq!(s.doc.shapes[0].params.underlay_inset, None);
     }
 
     #[test]

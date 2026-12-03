@@ -1095,7 +1095,7 @@ msgstr "モチーフ"
 msgid "Manual"
 msgstr "手動"
 
-#: src/studio/mcp_chip.rs src/studio/settings.rs src/studio/simplify.rs src/studio/widgets.rs
+#: src/studio/dock.rs src/studio/mcp_chip.rs src/studio/settings.rs src/studio/simplify.rs src/studio/widgets.rs
 msgid "Off"
 msgstr "オフ"
 
@@ -4294,12 +4294,28 @@ msgid "ZigZag decides: sewn across a short gap or one that's hidden, cut otherwi
 msgstr "ZigZagが決めます：短い、または隠れる間隔は縫い渡し、それ以外は糸切り"
 
 #: src/studio/dock.rs
-msgid "Never cut after this object: the needle is carried to the next one, leaving a loose thread (tied at both ends) to snip by hand"
-msgstr "このオブジェクトの後で糸を切りません：針を次へ移動し、（両端を止め縫いした）渡り糸を残すので、手で切ります"
+msgid "Never cut after this object: the needle is carried to the next one, from the nearest points, leaving a loose thread (tied at both ends) to snip by hand"
+msgstr "このオブジェクトの後で糸を切りません：針を最も近い点から次へ移動し、（両端を止め縫いした）渡り糸を残すので、手で切ります"
 
 #: src/studio/dock.rs
-msgid "Never cut after this object: the thread is sewn straight to the next one. It shows unless something sewn later covers it"
-msgstr "このオブジェクトの後で糸を切りません：次までまっすぐ縫い進めます。後から縫うもので覆われない限り見えます"
+msgid "Never cut after this object: the thread is sewn straight to the next one, from the nearest points. It shows unless something sewn later covers it"
+msgstr "このオブジェクトの後で糸を切りません：最も近い点から次までまっすぐ縫い進めます。後から縫うもので覆われない限り見えます"
+
+#: src/studio/dock.rs
+msgid "Link Letters"
+msgstr "文字をつなぐ"
+
+#: src/studio/dock.rs
+msgid "Each letter is left to the planner: cut, unless a hidden way is found"
+msgstr "各文字はプランナーに任せます：隠せる経路が見つからない限り切ります"
+
+#: src/studio/dock.rs
+msgid "Letters up to this far apart are joined by a jump from the nearest points; farther ones are cut"
+msgstr "この距離までの文字は、最も近い点からジャンプでつなぎます。これより離れた文字は切ります"
+
+#: src/studio/dock.rs
+msgid "Letters up to this far apart are joined by a run sewn straight across from the nearest points; farther ones are cut"
+msgstr "この距離までの文字は、最も近い点からまっすぐ縫うランニングでつなぎます。これより離れた文字は切ります"
 
 #: src/studio/dock.rs
 msgid "Click on the object's outline where it should start sewing. Esc cancels."
@@ -9260,3 +9276,19 @@ msgstr "{host} にもう一度問い合わせる"
 msgid "Connect {name}"
 msgstr "{name} を接続"
 
+
+#: src/studio/dock.rs
+msgid "Inset"
+msgstr "内寄せ"
+
+#: src/studio/dock.rs
+msgid "How far inside the edge the underlay runs; 0 puts it on the edge"
+msgstr "下縫いが縁からどれだけ内側を通るか。0 で縁の上"
+
+#: src/studio/machines.rs
+msgid "New Links"
+msgstr "新規連結"
+
+#: src/studio/machines.rs
+msgid "How the letters of a text you add from now on are linked: Off, or joined by a Jump or a Run when they are no farther apart than the limit, cut past it. Texts already in the design keep theirs (see Link Letters in the Stitch panel). Saved with the design."
+msgstr "今後追加するテキストの文字のつなぎ方です。オフ、または文字どうしの間隔が上限以内ならジャンプかランでつなぎ、それより離れていればカットします。すでにデザインにあるテキストは今の設定のままです(ステッチパネルの「文字をつなぐ」を参照)。デザインと一緒に保存されます。"
