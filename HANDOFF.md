@@ -1,0 +1,178 @@
+# Continuação: revisão dos PRs #70 e #71 (simpsoka/zigzag)
+
+> Arquivo de passagem de trabalho. **Apague antes de levar qualquer commit para o branch de um PR.**
+> Estado em 2026-12-04. O mesmo arquivo está nos dois branches WIP.
+
+## Branches no seu fork (origin = artapo/zigzag)
+
+| Branch WIP | Parte de | Para onde vai | Conteúdo |
+|---|---|---|---|
+| `wip/linked-letters-review` | `contrib/linked-letters` (PR #71, d285cab) | PR #71 | correções dos pontos 1, 3 e 5 da revisão |
+| `wip/letter-columns-speed` | `contrib/letter-columns` (PR #70, 89c7874) | PR #70 | otimização de tempo, mesmos pontos de saída |
+
+Os branches dos PRs **não foram alterados**: nada foi enviado a eles.
+
+Para continuar em outra máquina:
+
+```bash
+git fetch origin
+git worktree add ../zigzag-wt/pr71 -b wip/linked-letters-review origin/wip/linked-letters-review
+git worktree add ../zigzag-wt/pr70 -b wip/letter-columns-speed origin/wip/letter-columns-speed
+```
+
+## PR #70: colunas de satin (comentário do Simpsoka)
+
+**O que ele pediu:**
+- Cortar o tempo do primeiro plano. Ele mediu até +38% num texto de quatro linhas em 15 mm.
+- O texto do PR diz "nada piora", e isso é forte demais. Quatro letras pioram num critério isolado:
+  - TNR bold "4" em 15 mm: seams 5→9 e crowded 2→15;
+  - Arial bold "r" (15 mm) e Montserrat bold "r" (8 mm): lean 9→17 e 3→14;
+  - TNR bold "M": vira 4 colunas, com 2 pontos fora da forma.
+
+**Feito (commit `c4c3534`, só `src/stitch/columns.rs`).** Os pontos saem iguais, bit a bit, aos do 89c7874. Isso foi conferido de duas formas:
+- 11 fontes × texto de 4 linhas;
+- 66 caracteres × 23 fontes × 8 e 15 mm.
+
+As mudanças:
+1. `split` e `stemmed` param cedo quando as colunas já estão no esquadro (lean e worst < `SQUARER`).
+2. `stemmed` reaproveita o `Seen` do `split`; só refaz as peças com corte de ponta única (o cache `narrow`).
+3. `Cells`: a grade bare-cloth é montada uma vez por componente, e o teste "bem dentro da forma" roda uma vez por célula.
+4. `one_stroke` e `clearly_better`: os testes baratos vêm primeiro e as medidas caras rodam só para quem passa. Os pontos do satin são gerados uma vez.
+
+**Primeiro plano em ms** (sem cache, profile `trial`, maior de 3 execuções):
+
+| Fonte | main | PR antes | PR agora |
+|---|---|---|---|
+| Fredoka | 584 | 804 | 579 |
+| Righteous | 345 | 475 | 326 |
+| Arial | 307 | 533 | 296 |
+| Arial bold | 440 | 646 | 329 |
+| Oswald | 312 | 519 | 323 |
+| Times New Roman | 664 | 1234 | 778 |
+| Georgia | 620 | 1073 | 758 |
+| Verdana | 277 | 528 | 330 |
+| Bebas Neue | 276 | 450 | 271 |
+| Graduate | 519 | 935 | 623 |
+| Staatliches | 365 | 540 | 393 |
+
+`cargo test --lib`: 593 passaram.
+
+**Falta:**
+- TNR, Georgia, Graduate e Verdana ainda ficam de 17% a 22% acima do main. Os próximos candidatos (medir com timers antes):
+  - `cat::columns` e `flat_ends` em `one_stroke`, que rodam em todo componente cortado;
+  - o laço que pinta as células costuradas em `Cells::by`.
+- Reescrever o texto do PR: trocar "nada piora" por "nenhuma letra passa de limpa a defeituosa" e citar as quatro letras acima.
+- Trocar o título do commit WIP antes do push para o PR: hoje diz "unbuilt, unverified", mas já foi compilado e verificado.
+- O bench está em `tests/zz_bench_plan.rs`, só neste branch e não vai para o PR. Os testes `bench` e `letters` imprimem o tempo e o hash dos pontos:
+  ```bash
+  CARGO_TARGET_DIR=<target próprio> ZIGZAG_FONT_DIR=<repo>/fonts RUNS=3 \
+    cargo test -j 4 --profile trial --test zz_bench_plan -- --ignored --nocapture
+  ```
+
+## PR #71: letras ligadas (comentário do Simpsoka, 5 pontos)
+
+| # | Pedido | Estado |
+|---|---|---|
+| 1 | Run/Jump marcado à mão numa letra voltou a cortar; 2 testes do studio falham no macOS | **feito** (`ad20c30`) |
+| 2 | Designs com `join` ou início/fim manual mudam, e alguns ganham trims (79→80, 77→79) | **falta** |
+| 3 | Editar o texto ligado é lento (~1 s por tecla; 10 s em fonte serifada) | **feito** (`7de9719`) |
+| 4 | Dividir em 3 PRs: (a) marcas de tesoura e pontos vermelhos/verdes; (b) pontos de saída e joins pelo ponto mais próximo; (c) letras ligadas | **falta** (decidido: no fim) |
+| 5 | Link Letters no painel Text, sem botão na barra | **feito** (`ad20c30`) |
+| — | Comentário `ponytail:` desatualizado acima de `keep_cuts_no_worse` | **feito** (`7de9719`) |
+
+### Detalhes do que foi feito
+
+**Ponto 1.** O filtro "nunca passar sobre o que já foi costurado" ([design.rs](src/design.rs), perto de `said_by_hand`) agora vale só para ligações automáticas; o que a letra diz à mão é mantido, como no main.
+- Teste novo: `a_link_set_by_hand_on_a_letter_is_kept_not_cut`.
+- Testes do PR ajustados:
+  - `a_letters_link_never_runs_over_the_stitches_already_sewn`: o ramo manual não afirma mais nada;
+  - o gêmeo de ponto corrido passou para link automático;
+  - o helper `missed_links` agora aceita como recusa legítima uma ligação manual que passaria sobre pontos. **Revisar este.**
+- Só foi confirmado com Oswald "Hello". Inter, Arial e "CAMP" não foram testados um a um.
+
+**Ponto 5.**
+- `text_fields` (src/studio/lettering.rs) ganhou o parâmetro `link`; a linha fica depois de Tracking.
+- Saiu do painel Stitch (dock.rs) e saiu o `letter_links_button` (chrome.rs).
+- Os testes foram renomeados para "text panel"; o teste do botão foi apagado.
+- A linha "New Links" do painel Document continua.
+
+**Ponto 3.** Chave por letra (`LetterKey` / `letter_keys` / `decide_ways` em design.rs). Cada letra é identificada pelos glifos g-1, g e g+1 relativos a ela, pelos marks, pelos parâmetros do texto e pelas opções. A decisão guardada serve de semente e é conferida contra o plano com cut exits Off. A busca completa só roda na primeira decisão ou quando uma letra alterada piora.
+- Bench: `bench_linked_text_edits` (ignorado, em lettering.rs).
+- Testes novos: digitar e apagar, mover e voltar.
+- Tempos (texto de 4 linhas, 15 mm, link 3 mm Jump, em ms):
+
+  | Edição | Oswald antes → agora | Georgia antes → agora |
+  |---|---|---|
+  | digitar uma letra | 1.000 → ~500 | 2.300 → ~1.200 |
+  | mover o texto | 930 → ~450 | 2.150 → ~1.100 |
+  | editar o vizinho | 783 → ~240 | 1.525 → ~450 |
+  | primeiro plano | sem mudança | sem mudança |
+
+- **Atenção:** o resultado pode depender do histórico de edições. No teste, o plano editado deu 14 trims e o plano do zero, 16. Nunca fica pior que o plano com cut exits Off, mas nem sempre é igual ao plano do zero. O Simpsoka pode questionar.
+- Editar o objeto vizinho ainda custa 4x a 5x no Oswald.
+
+Testes depois dos pontos 1, 3 e 5: `--lib` 635 passaram; `--features gui --bin zigzag-studio link`, 25 passaram.
+
+### Ponto 2: decisão tomada e pistas
+
+**Decisão: "nunca pior que o main".** O `join` e o início/fim continuam usando os pontos mais próximos. Planeja-se dos dois jeitos e a versão nova só fica quando tem a mesma quantidade de trims ou menos que o caminho do main.
+
+Pistas da leitura do código (nada disso foi rodado):
+- O bloco `link_start` / `link_end` ([design.rs](src/design.rs), por volta da linha 5171 antes das mudanças) define saída e entrada para **todo** `join` entre objetos, mesmo sem texto ligado.
+- Esses valores alimentam `start_at` / `end_at` (`.or(link_start[k])`). Com isso o objeto entra nos caminhos de "início/fim manual":
+  - `by_nearest` é pulado;
+  - `ender` fixa a última peça;
+  - `split_for_end` divide o preenchimento para terminar a 1,5 mm da saída. É o provável corte de 6,5 mm dentro do fill.
+- Não foi achado por que o próprio join é cortado (5,4 mm). Para descobrir, rode com `ZIGZAG_TRIMS=1`; o Simpsoka ofereceu um arquivo reduzido.
+- O texto de ajuda do join em dock.rs e a descrição em tools.rs mudaram para "from the nearest points".
+
+### Ponto 4: mapa da divisão
+
+- **(a) Marcas, sai limpo (não toca design.rs):**
+  - canvas.rs (`run_move`), gpu.rs, formats/preview.rs (`write_move`);
+  - icons.rs (`scissors`);
+  - dock.rs (`paint_mark`);
+  - descrição de `render_preview` em tools.rs;
+  - a entrada no CHANGELOG e as strings po correspondentes.
+- **(b) Saídas e joins pelo ponto mais próximo:**
+  - em design.rs: `Exit`, `LINK_TOLERANCE`, `split_to_end`, `bridge_cuts`, `way_under_rest`, `closest_points`, `nearest_on` e o bloco `link_start`/`link_end`;
+  - `ender` e `split_for_end`;
+  - plan_keep.rs;
+  - `links_and_exits_json` em tools.rs.
+- **(c) Letras ligadas, por cima de (b):**
+  - em design.rs: `CutExits`, `plan_decided`, `keep_cuts_no_worse`, `TextWays` e o que for de letter links em `plan_shown`;
+  - measure.rs, `params.link`, `text_link` em document/mod.rs, lettering.rs;
+  - machines.rs (New Links);
+  - em tools.rs: `link`, `letters` e `text_link`.
+- O difícil é `plan_shown`, com uns 57 trechos entrelaçados de (b) e (c). Isso pede um branch novo a partir do upstream/main, com squash, como foi feito com o #65.
+
+### Arquivos po (no fim, antes de abrir os PRs)
+
+Não foram regenerados. Saem três strings do botão: "Letter Links" e as duas dicas.
+
+O procedimento no Windows:
+1. Regenerar para o upstream e para o branch, cada um num worktree LF (`core.autocrlf=false`).
+2. Fazer o diff dos dois resultados.
+3. Aplicar com `patch -p1` sobre os po do upstream (que vêm em ordem de mac).
+
+O teste `new_interface_text_is_translatable` falhou depois do ponto 5. Confirmar se é baseline.
+
+## Ordem sugerida a partir daqui
+
+1. PR #71, ponto 2, com teste que reproduza o caso do Simpsoka (fill com `join=run` seguido de outro fill a ~5 mm).
+2. Revisão do PR #71 inteiro.
+3. Dividir o #71 em (a), (b) e (c).
+4. Atualizar os po.
+5. PR #70: reduzir o resto do tempo e reescrever o texto do PR.
+6. Responder aos comentários do Simpsoka nos dois PRs.
+
+## Cuidados com a máquina (valem em qualquer uma)
+
+- **Um diretório de build (`CARGO_TARGET_DIR`) por worktree.** Com o mesmo diretório, o cargo considera "fresco" o binário do outro worktree e roda o código errado sem avisar. Foi isso que invalidou a primeira medição.
+- Builds `--profile trial` precisam de `ZIGZAG_FONT_DIR=<repo>/fonts`; sem isso, Oswald, Fredoka e as outras caem em outra fonte sem avisar.
+- O studio tem uma memória (memo) dentro do processo: só a primeira execução de cada fonte mede o "primeiro plano" de verdade.
+- No PC de 15 GB, um cargo por vez, com `-j 4` e `--test-threads 4`.
+- No Windows, cerca de 23 testes do studio falham mesmo no upstream limpo (painéis de agente/IA e testes de po/glossário por causa de CRLF). Compare nomes contra um baseline em vez de contar falhas.
+- Os arquivos estão em CRLF neste checkout. `sed -i` tira os `\r`.
+- Commits são feitos como `git -c user.name=artapo -c user.email=211977470+artapo@users.noreply.github.com commit ...`.
+- Fica de fora de tudo que vai para o upstream: `docs/superpowers/`, os testes `tests/zz_*` e nomes pessoais em CHANGELOG e mensagens de commit.
