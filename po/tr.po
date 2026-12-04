@@ -2971,6 +2971,18 @@ msgid "Sew it on your Skitch"
 msgstr "Skitch’inizde dikin"
 
 #: src/studio/chrome.rs
+msgid "Link the letters of texts you add from now on, or stop linking them"
+msgstr "Bundan sonra eklediğiniz metinlerin harflerini bağlayın veya bağlamayı bırakın"
+
+#: src/studio/chrome.rs
+msgid "Link the letters of the selected texts, or unlink them: near letters are joined, far ones cut"
+msgstr "Seçili metinlerin harflerini bağlayın veya bağlarını kaldırın: yakın harfler bağlanır, uzaktakiler kesilir"
+
+#: src/studio/chrome.rs
+msgid "Letter Links"
+msgstr "Harf Bağları"
+
+#: src/studio/chrome.rs
 msgctxt "tool"
 msgid "Rotate"
 msgstr "Döndür"

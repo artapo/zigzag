@@ -2960,6 +2960,18 @@ msgid "Sew it on your Skitch"
 msgstr "Skitch로 수놓기"
 
 #: src/studio/chrome.rs
+msgid "Link the letters of texts you add from now on, or stop linking them"
+msgstr "앞으로 추가하는 텍스트의 글자를 연결하거나 연결을 멈춥니다"
+
+#: src/studio/chrome.rs
+msgid "Link the letters of the selected texts, or unlink them: near letters are joined, far ones cut"
+msgstr "선택한 텍스트의 글자를 연결하거나 연결을 해제합니다. 가까운 글자는 연결하고 먼 글자는 자릅니다"
+
+#: src/studio/chrome.rs
+msgid "Letter Links"
+msgstr "글자 연결 켜기/끄기"
+
+#: src/studio/chrome.rs
 msgctxt "tool"
 msgid "Rotate"
 msgstr "회전"

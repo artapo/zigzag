@@ -41,6 +41,9 @@
   in `set_document`): the letter link texts you add from now on start with
   (Off, Jump or Run and the gap), saved with the design; texts already there
   keep theirs. Unset is Off; turned on, it starts at a 3 mm jump.
+- Letter Links button in the tool strip: links the selected texts' letters
+  (as New Links does, else at a 3 mm jump) or unlinks them, in one undo step;
+  with no text selected, it turns New Links on or off.
 - In a linked text, a cut between two letters (their gap past the link limit)
   now leaves a satin letter at the end of a column nearest the next one, and the
   next begins nearest that, so the travel after the trim is about the gap

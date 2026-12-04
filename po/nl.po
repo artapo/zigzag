@@ -2971,6 +2971,18 @@ msgid "Sew it on your Skitch"
 msgstr "Borduur het op je Skitch"
 
 #: src/studio/chrome.rs
+msgid "Link the letters of texts you add from now on, or stop linking them"
+msgstr "De letters van teksten die je vanaf nu toevoegt verbinden, of daarmee stoppen"
+
+#: src/studio/chrome.rs
+msgid "Link the letters of the selected texts, or unlink them: near letters are joined, far ones cut"
+msgstr "De letters van de geselecteerde teksten verbinden of losmaken: letters dicht bij elkaar worden verbonden, verdere geknipt"
+
+#: src/studio/chrome.rs
+msgid "Letter Links"
+msgstr "Letterverbindingen"
+
+#: src/studio/chrome.rs
 msgctxt "tool"
 msgid "Rotate"
 msgstr "Roteer"

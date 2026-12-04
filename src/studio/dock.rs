@@ -9329,6 +9329,36 @@ mod tests {
     }
 
     #[test]
+    fn the_tool_strip_button_links_and_unlinks_the_selected_texts_or_new_ones() {
+        use egui_kittest::kittest::Queryable;
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400.0, 1400.0))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        let click = |h: &mut Harness<'_, Studio>| {
+            h.get_by_role_and_label(egui::accesskit::Role::Button, "Letter Links").click();
+            h.run_steps(3);
+        };
+        // Nothing selected: what texts added from now on get.
+        h.run_steps(3);
+        click(&mut h);
+        assert_eq!(h.state().doc.settings.new_text_link(), Some(zigzag::params::DEFAULT_LINK));
+        click(&mut h);
+        assert_eq!(h.state().doc.settings.new_text_link(), None);
+        // A text selected (add_lettering selects it): its letters, one undo step each way.
+        let spec = zigzag::document::TextSpec { text: "Oswald".into(), font: "Oswald".into(), ..Default::default() };
+        let text = h.state_mut().add_lettering(&spec, (0.0, 0.0)).unwrap();
+        h.run_steps(3);
+        let undo = h.state().undo.len();
+        click(&mut h);
+        assert_eq!(h.state().doc.shapes[text].params.link, Some(zigzag::params::DEFAULT_LINK));
+        assert_eq!(h.state().undo.len(), undo + 1);
+        assert_eq!(h.state().doc.settings.new_text_link(), None, "new texts are left as they were");
+        click(&mut h);
+        assert_eq!(h.state().doc.shapes[text].params.link, None);
+        assert_eq!(h.state().undo.len(), undo + 2);
+    }
+
+    #[test]
     fn the_new_text_links_row_shows_in_the_document_section_in_basic_mode() {
         use egui_kittest::kittest::Queryable;
         let mut h = Harness::builder()
