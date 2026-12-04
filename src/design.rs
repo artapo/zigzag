@@ -4360,6 +4360,9 @@ pub struct PlanCache {
     /// What was chosen for each text whose cuts were tried more than one way, by
     /// all that it was tried on (see [`plan_decided`]).
     ways: HashMap<u64, TextWays>,
+    /// The keys of `ways` the plan before this one asked for (kept one plan longer,
+    /// so a keystroke taken back or undone finds what it had).
+    recent_ways: HashSet<u64>,
     /// The keys of `runs`, `overlap_shapes` and `ways` that the plans under way asked for.
     asked: (HashSet<u64>, HashSet<u64>, HashSet<u64>),
 }
@@ -4374,9 +4377,49 @@ struct TextWays {
     cut_rank: Vec<(usize, usize)>,
     any_column: bool,
     entry_free: bool,
+    /// What was chosen for each letter, by what that was decided on (see [`letter_keys`]):
+    /// what a text that's changed keeps of its letters' ways.
+    letters: Vec<(LetterKey, GlyphWay)>,
+}
+
+/// What [`TextWays`] has for one letter, and the text's two ways for all of them.
+#[derive(Clone, Copy)]
+struct GlyphWay {
+    exits: CutExits,
+    link_cut: bool,
+    rank: usize,
+    any_column: bool,
+    entry_free: bool,
+}
+
+impl GlyphWay {
+    fn of(w: &TextWays, g: usize) -> GlyphWay {
+        GlyphWay {
+            exits: w.cut_exits_for.iter().rev().find(|c| c.0 == g).map_or(w.cut_exits, |c| c.1),
+            link_cut: w.cut_links.contains(&g),
+            rank: w.cut_rank.iter().rev().find(|c| c.0 == g).map_or(0, |c| c.1),
+            any_column: w.any_column,
+            entry_free: w.entry_free,
+        }
+    }
 }
 
 impl TextWays {
+    /// The ways the letters that have them say, the others as the design does
+    /// (`plain`: [`PlanOptions::cut_exits`]).
+    fn from_letters(letters: &[Option<GlyphWay>], plain: CutExits) -> TextWays {
+        let ways = || letters.iter().enumerate().filter_map(|(g, w)| Some((g, (*w)?)));
+        TextWays {
+            cut_exits: plain,
+            cut_exits_for: ways().filter(|c| c.1.exits != plain).map(|(g, w)| (g, w.exits)).collect(),
+            cut_links: ways().filter(|c| c.1.link_cut).map(|c| c.0).collect(),
+            cut_rank: ways().filter(|c| c.1.rank > 0).map(|(g, w)| (g, w.rank)).collect(),
+            any_column: ways().any(|c| c.1.any_column),
+            entry_free: ways().any(|c| c.1.entry_free),
+            letters: Vec::new(),
+        }
+    }
+
     /// Text `t`'s, in what a plan was made with.
     fn of(o: &PlanOptions, t: usize) -> TextWays {
         TextWays {
@@ -4386,6 +4429,7 @@ impl TextWays {
             cut_rank: o.cut_rank.iter().filter(|c| c.0 == t).map(|c| (c.1, c.2)).collect(),
             any_column: o.any_column || o.any_column_in.contains(&t),
             entry_free: o.entry_free || o.entry_free_in.contains(&t),
+            letters: Vec::new(),
         }
     }
 
@@ -4484,7 +4528,8 @@ pub fn plan_cached(
     let (runs, overlaps, ways) = std::mem::take(&mut cache.asked);
     cache.runs.retain(|k, _| runs.contains(k));
     cache.overlap_shapes.retain(|k, _| overlaps.contains(k));
-    cache.ways.retain(|k, _| ways.contains(k));
+    let recent = std::mem::replace(&mut cache.recent_ways, ways.clone());
+    cache.ways.retain(|k, _| ways.contains(k) || recent.contains(k));
     design
 }
 
@@ -4537,14 +4582,12 @@ fn plan_decided(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut Pla
         let ways = match cache.ways.get(&key) {
             Some(w) => w.clone(),
             None => {
-                // (What travel hides under is of one design at a time.)
-                cache.grounds.clear();
-                let (design, by) = plan_cached_ways(name, &alone, &alone_opt, cache);
-                cache.grounds.clear();
+                let tm = std::time::Instant::now();
+                let (design, w) = decide_ways(name, &alone, t, &alone_opt, cache);
+                eprintln!("DBG decide {:?}", tm.elapsed());
                 if opt.letters.len() == 1 && near.iter().copied().eq(0..shapes.len()) {
-                    whole = Some(design);
+                    whole = design;
                 }
-                let w = TextWays::of(&by, t);
                 cache.ways.insert(key, w.clone());
                 w
             }
@@ -4555,6 +4598,201 @@ fn plan_decided(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut Pla
         Some(design) => design,
         None => plan_hidden(name, shapes, &decided, cache),
     }
+}
+
+/// The ways to sew text `t` of `alone` (and the design they were chosen on, if it was
+/// planned): where some letters were decided before on the same neighbourhood
+/// ([`letter_keys`]: typing, moving or changing what's beside the text leaves most
+/// of them as they were), those ways are kept, and the text is planned once with
+/// them and once as the planner finds it, to see whether the letters that weren't
+/// are no worse for the cuts (where they are, or where none was decided before,
+/// [`plan_cached_ways`] tries the ways for the whole text).
+fn decide_ways(name: &str, alone: &[Shape], t: usize, opt: &PlanOptions, cache: &mut PlanCache) -> (Option<Design>, TextWays) {
+    let marks = &opt.letters[0].1;
+    let tm = std::time::Instant::now();
+    let keys = letter_keys(alone, t, marks, opt);
+    eprintln!("DBG keys {:?}", tm.elapsed());
+    let decided: Vec<&(LetterKey, GlyphWay)> = cache.ways.values().flat_map(|w| w.letters.iter()).collect();
+    let seeds: Vec<Option<GlyphWay>> = keys.iter().map(|k| decided.iter().find(|d| d.0.same(k)).map(|d| d.1)).collect();
+    let missing: Vec<usize> = (0..keys.len()).filter(|&g| seeds[g].is_none()).collect();
+    let mut kept = None;
+    if missing.len() < keys.len() {
+        let mut ways = TextWays::from_letters(&seeds, opt.cut_exits);
+        if missing.is_empty() {
+            kept = Some((None, ways));
+        } else {
+            // (What travel hides under is of one design at a time.)
+            cache.grounds.clear();
+            let costs = Costs::new(alone, opt);
+            let planned = |ways: &TextWays| {
+                let mut o = opt.clone();
+                ways.put(&mut o, t, marks.len());
+                o
+            };
+            let off = PlanOptions { cut_exits: CutExits::Off, cut_exits_for: Vec::new(), ..planned(&ways) };
+            let plain = plan_hidden(name, alone, &off, cache);
+            eprintln!("DBG plain {:?}", tm.elapsed());
+            let was = costs.of(&plain);
+            eprintln!("DBG plain costs {:?}", tm.elapsed());
+            // (The letters beside those that weren't decided: their costs may change.)
+            let beside = |g: usize| missing.iter().any(|&m| m + 1 >= g && m <= g + 1);
+            // The text with the ways of the letters decided and the others as the design has
+            // them, the cuts beside a letter that's worse than the planner's sewn the way below,
+            // as [`keep_cuts_no_worse`] does, a few times at most. (The first letter's entry
+            // isn't tried the other way: it keeps what the text had.)
+            for _ in 0..3 {
+                let design = plan_hidden(name, alone, &planned(&ways), cache);
+                let (cuts, refused) = (std::mem::take(&mut cache.cut_exits), std::mem::take(&mut cache.refused_links));
+                eprintln!("DBG S {:?}", tm.elapsed());
+                let now = costs.of(&design);
+                eprintln!("DBG S costs {:?}", tm.elapsed());
+                let bad: Vec<usize> = now.keys().filter(|k| k.0 == t && beside(k.1) && costs_more(&now, &was, k)).map(|k| k.1).collect();
+                eprintln!("DBG missing {:?} bad {:?} refused {:?} cuts {:?} trims {}/{} tj {}/{} tr {:.0}/{:.0}", missing, bad, refused, cuts.iter().filter(|c| missing.contains(&c.1)).count(), design.trim_count(), plain.trim_count(), trims_and_jumps(&design), trims_and_jumps(&plain), travel_after_cuts(&design), travel_after_cuts(&plain));
+                if bad.is_empty() {
+                    if !refused.iter().any(|&(s, g)| s == t && missing.contains(&g))
+                        && design.trim_count() <= plain.trim_count()
+                        && trims_and_jumps(&design) <= trims_and_jumps(&plain)
+                        && travel_after_cuts(&design) <= travel_after_cuts(&plain)
+                    {
+                        kept = Some((Some(design), ways));
+                    }
+                    break;
+                }
+                let mut changed = false;
+                for &(si, g, _) in &cuts {
+                    if si != t || !missing.contains(&g) || !bad.iter().any(|&l| l + 1 >= g && l <= g + 1) {
+                        continue;
+                    }
+                    let now = ways.cut_exits_for.iter().rev().find(|c| c.0 == g).map_or(ways.cut_exits, |c| c.1);
+                    if now != CutExits::Off {
+                        ways.cut_exits_for.push((g, if now == CutExits::Near { CutExits::Ends } else { CutExits::Off }));
+                        changed = true;
+                    }
+                }
+                if !changed {
+                    break;
+                }
+            }
+            cache.grounds.clear();
+        }
+    }
+    let kept_all = kept.is_some();
+    let (design, mut ways) = kept.unwrap_or_else(|| {
+        cache.grounds.clear();
+        let (design, by) = plan_cached_ways(name, alone, opt, cache);
+        cache.grounds.clear();
+        (Some(design), TextWays::of(&by, t))
+    });
+    // (The letters decided before keep what they were decided as: only the others are new.)
+    ways.letters = keys
+        .into_iter()
+        .enumerate()
+        .map(|(g, k)| (k, seeds[g].filter(|_| kept_all).unwrap_or_else(|| GlyphWay::of(&ways, g))))
+        .collect();
+    (design, ways)
+}
+
+/// What a letter's ways were decided on (see [`letter_keys`]): all of it that's not a
+/// place (`exact`) and the places, relative to the letter (`near`: a text typed into
+/// or moved is laid out again, and its outlines come out a hair different).
+#[derive(Clone)]
+struct LetterKey {
+    exact: u64,
+    near: Vec<f32>,
+}
+
+impl LetterKey {
+    fn same(&self, o: &LetterKey) -> bool {
+        self.exact == o.exact && self.near.len() == o.near.len() && self.near.iter().zip(&o.near).all(|(a, b)| (a - b).abs() < 0.01)
+    }
+}
+
+/// A key for each letter of a text (text `t` of `shapes`, whose letters are `marks`) that
+/// stands for what its cuts are decided on: the outlines and boxes of the letter and the
+/// ones either side of it, as they are placed relative to it, the text's settings, and the
+/// plan options in `opt`; and, for the first letter and the last, the object sewn before
+/// the text and the one after it, as placed relative to it (the thread comes from the one and
+/// goes to the other), and for all of them an object that reaches over the text (what's sewn
+/// over it changes every letter). So it's the same where the text has moved, or letters
+/// were typed beyond it.
+fn letter_keys(shapes: &[Shape], t: usize, marks: &[LetterMark], opt: &PlanOptions) -> Vec<LetterKey> {
+    use std::hash::{Hash, Hasher};
+    fn parts(g: &Geometry) -> Vec<(&[P], bool)> {
+        match g {
+            Geometry::Fill { rings, .. } => rings.iter().map(|r| (&r[..], true)).collect(),
+            Geometry::Stroke { lines, .. } => lines.iter().map(|(l, closed)| (&l[..], *closed)).collect(),
+        }
+    }
+    struct Print {
+        exact: std::hash::DefaultHasher,
+        near: Vec<f32>,
+        from: P,
+    }
+    impl Print {
+        fn part(&mut self, pts: &[P], closed: bool) {
+            (pts.len(), closed).hash(&mut self.exact);
+            self.near.extend(pts.iter().flat_map(|p| [(p.x - self.from.x) as f32, (p.y - self.from.y) as f32]));
+        }
+        /// What a shape is, and with `outline` where.
+        fn shape(&mut self, s: &Shape, outline: bool) {
+            format!("{:?}{:?}", s.params, s.color).hash(&mut self.exact);
+            match &s.geometry {
+                Geometry::Fill { rule, .. } => (0u8, *rule == FillRule::EvenOdd).hash(&mut self.exact),
+                Geometry::Stroke { width, .. } => (1u8, width.to_bits()).hash(&mut self.exact),
+            }
+            // (What a satin's columns are doesn't depend on where its origin is.)
+            if s.params.kind != Some(Kind::Satin) {
+                self.part(&[s.origin], true);
+            }
+            for (pts, closed) in parts(&s.geometry).into_iter().filter(|_| outline) {
+                self.part(pts, closed);
+            }
+        }
+    }
+    let text = &shapes[t];
+    let mut by_letter: Vec<Vec<(&[P], bool)>> = vec![Vec::new(); marks.len()];
+    for part in parts(&text.geometry) {
+        if let Some(g) = part.0.first().and_then(|&p| letter_at(marks, p)) {
+            by_letter[g].push(part);
+        }
+    }
+    let base = {
+        let mut h = hasher();
+        format!("{:?}", PlanOptions { letters: Vec::new(), ..opt.clone() }).hash(&mut h);
+        h.finish()
+    };
+    let (before, after) = (shapes[..t].last(), shapes.get(t + 1));
+    let bounds = crate::svg::shapes_bounds(std::slice::from_ref(text));
+    let over = |s: Option<&Shape>| {
+        s.is_some_and(|s| {
+            let b = crate::svg::shapes_bounds(std::slice::from_ref(s));
+            b.min.x <= bounds.max.x && b.max.x >= bounds.min.x && b.min.y <= bounds.max.y && b.max.y >= bounds.min.y
+        })
+    };
+    let after_over = over(after);
+    (0..marks.len())
+        .map(|g| {
+            let mut p = Print { exact: hasher(), near: Vec::new(), from: marks[g].corners[0] };
+            base.hash(&mut p.exact);
+            p.shape(text, false);
+            for k in g.saturating_sub(1)..=(g + 1).min(marks.len() - 1) {
+                (k as isize - g as isize, marks[k].after).hash(&mut p.exact);
+                for &c in &marks[k].corners {
+                    p.part(&[c], true);
+                }
+                for &(pts, closed) in &by_letter[k] {
+                    p.part(pts, closed);
+                }
+            }
+            for (next, over, ends) in [(before, false, g == 0), (after, after_over, g + 1 == marks.len())] {
+                (over || ends).hash(&mut p.exact);
+                if let Some(s) = next.filter(|_| over || ends) {
+                    p.shape(s, true);
+                }
+            }
+            LetterKey { exact: p.exact.finish(), near: p.near }
+        })
+        .collect()
 }
 
 /// The ways of sewing a text's cuts [`plan_cached`] tries, and the one it keeps: the
@@ -7343,10 +7581,14 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
                     } else {
                         join_next.filter(|_| !cut_here)
                     };
-                    // (A link between letters that would lie over what's sewn
-                    // is a cut instead.)
+                    // (An automatic link between letters that would lie over what's
+                    // sewn is a cut instead; one a letter says is kept.)
+                    let said_by_hand = letter_was.is_some_and(|g| {
+                        let g = if linked.is_some() { letter_key.get(&g).copied().unwrap_or(g) } else { g };
+                        letter_marks.is_some_and(|marks| marks[g].after.is_some())
+                    });
                     let joined_by = joined_by.filter(|_| {
-                        if !(same_shape && across.is_none()) {
+                        if !(same_shape && across.is_none()) || said_by_hand {
                             return true;
                         }
                         let rows = fill_sewn.borrow();

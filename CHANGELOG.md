@@ -41,9 +41,6 @@
   in `set_document`): the letter link texts you add from now on start with
   (Off, Jump or Run and the gap), saved with the design; texts already there
   keep theirs. Unset is Off; turned on, it starts at a 3 mm jump.
-- Letter Links button in the tool strip: links the selected texts' letters
-  (as New Links does, else at a 3 mm jump) or unlinks them, in one undo step;
-  with no text selected, it turns New Links on or off.
 - In a linked text, a cut between two letters (their gap past the link limit)
   now leaves a satin letter at the end of a column nearest the next one, and the
   next begins nearest that, so the travel after the trim is about the gap
@@ -74,7 +71,7 @@
   nearest the next one, and the next one begins at its nearest point, so
   the thread covers the shortest way across. Set a start or an end by
   hand and that point is kept.
-- A text can link its letters: Link Letters in the Stitch panel (Off, Jump
+- A text can link its letters: Link Letters in the Text panel (Off, Jump
   or Run, with how far apart letters can be, in mm). Letters within that
   distance are sewn one after another and joined at their nearest points
   by a jump or a run; farther ones are cut. Off unless asked for (a jump is

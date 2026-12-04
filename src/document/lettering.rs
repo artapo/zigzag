@@ -2031,6 +2031,56 @@ mod tests {
         );
     }
 
+    /// The studio's plan of a four-line linked text, timed edit by edit (ms): the first
+    /// plan, an edit elsewhere, an edit of the object next to it, a move, a keystroke.
+    /// Run with `ZIGZAG_FONT_DIR=fonts` and `--profile trial`.
+    #[test]
+    #[ignore]
+    fn bench_linked_text_edits() {
+        use crate::params::Join;
+        for font in ["Oswald", "Georgia"] {
+            for linked in [false, true] {
+                let mut d = Document::empty();
+                let spec = |text: &str, size: f64| TextSpec { text: text.into(), font: font.into(), size_mm: size, kind: Kind::Satin, ..TextSpec::default() };
+                let far = d.add_lettering(&spec("Elsewhere", 8.0), (0.0, -130.0)).unwrap();
+                d.add_lettering(&spec("Before", 8.0), (0.0, -90.0)).unwrap();
+                let mut want = spec("Happy Birthday\nto you, dear\nfriend! Many\nhappy returns", 15.0);
+                let t = d.add_lettering(&want, (0.0, 0.0)).unwrap();
+                let next = d.add_lettering(&spec("Next", 8.0), (0.0, 90.0)).unwrap();
+                d.shapes[t].params.link = linked.then_some((3.0, Join::Jump));
+                let mut cache = crate::design::PlanCache::default();
+                let mut time = |d: &Document, what: &str| {
+                    let at = std::time::Instant::now();
+                    let design = d.plan_cached(&mut cache);
+                    eprintln!("{font:8} {:9} {what:24} {:7.0} ms  ({} trims)", if linked { "linked" } else { "unlinked" }, at.elapsed().as_secs_f64() * 1000.0, design.trim_count());
+                };
+                time(&d, "first plan");
+                let mut other = d.lettering(far).unwrap();
+                other.text.push('!');
+                d.set_lettering(far, &other).unwrap();
+                time(&d, "edit elsewhere");
+                let mut other = d.lettering(next).unwrap();
+                other.text.push('!');
+                d.set_lettering(next, &other).unwrap();
+                time(&d, "edit the object next to it");
+                for dx in [3.0, 7.0] {
+                    d.transform(&[t], crate::geom::translation(P::new(dx * 10.0, 0.0))).unwrap();
+                    time(&d, "move the text");
+                }
+                for ch in ['s', 'x', 'y'] {
+                    want.text.push(ch);
+                    d.set_lettering(t, &want).unwrap();
+                    time(&d, "type a letter");
+                }
+                for sp in [0.3, 0.6] {
+                    want.spacing_mm = sp;
+                    d.set_lettering(t, &want).unwrap();
+                    time(&d, "change the spacing");
+                }
+            }
+        }
+    }
+
     #[test]
     fn kerning_moves_the_pair_and_round_trips() {
         let mut d = Document::empty();
@@ -2775,20 +2825,22 @@ mod tests {
                 }
                 let design = crate::design::plan("p", &d.shapes, &d.plan_options());
                 let over = jumps(&design).iter().filter(|j| j.2).count();
-                assert_eq!(over, 0, "{text} (said {said}): {over} jumps over sewn stitches");
+                // (A link a letter says is kept as said; only an automatic one is guarded.)
+                if !said {
+                    assert_eq!(over, 0, "{text} (said {said}): {over} jumps over sewn stitches");
+                }
             }
         }
     }
 
     #[test]
     fn a_running_stitch_letters_link_never_runs_over_the_stitches_already_sewn() {
-        use crate::params::Link;
         // (A running-stitch text has no rows sewn to guard against: its own
         // stitches are what the link mustn't cross.)
         for text in ["Carla", "Mario", "Fred", "Embroidery", "Happy Birthday"] {
             let (mut d, i) = text_in(text, Kind::Run);
-            let n = d.letter_places(i, &[]).len();
-            d.shapes[i].params.letters = Some((0..n).map(|k| (k, Link::Jump)).collect());
+            // (A text that links across 12 mm: a link a letter says is kept as said.)
+            d.shapes[i].params.link = Some((12.0, crate::params::Join::Jump));
             let design = crate::design::plan("p", &d.shapes, &d.plan_options());
             let over = jumps(&design).iter().filter(|j| j.2).count();
             assert_eq!(over, 0, "{text}: {over} jumps over sewn stitches");
@@ -2896,11 +2948,12 @@ mod tests {
             if b != a + 1 || !w[1].trim_before || gap(a) > mm {
                 continue;
             }
-            // (Linked all the same: no fewer cuts, if it only moves the cut.)
+            // (Linked all the same: no fewer cuts, if it only moves the cut; or the link
+            // said lies over what's sewn, as an automatic one never does.)
             let mut said = d.clone();
             said.shapes[i].params.letters = Some(vec![(a, Link::Jump)]);
             let said = crate::design::plan("p", &said.shapes, &said.plan_options());
-            out.push((a, gap(a), said.trim_count() >= linked.trim_count()));
+            out.push((a, gap(a), said.trim_count() >= linked.trim_count() || jumps(&said).iter().any(|j| j.2)));
         }
         (out, linked.trim_count(), plain.trim_count())
     }
@@ -3152,6 +3205,24 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn a_link_set_by_hand_on_a_letter_is_kept_not_cut() {
+        use crate::params::Link;
+        // Oswald's "Hello" at 15 mm: the H is set to Run (or Jump) to the e,
+        // and the thread leaves no cut there, even where the line lies over
+        // stitches of the letter's own.
+        for link in [Link::Run, Link::Jump] {
+            let mut d = Document::empty();
+            let spec = TextSpec { text: "Hello".into(), font: "Oswald".into(), size_mm: 15.0, kind: Kind::Satin, ..TextSpec::default() };
+            let i = d.add_lettering(&spec, (0.0, 0.0)).unwrap();
+            d.shapes[i].params.link = Some(crate::params::DEFAULT_LINK);
+            d.shapes[i].params.letters = Some(vec![(0, link)]);
+            let design = crate::design::plan("p", &d.shapes, &d.plan_options());
+            let cuts = cuts_between_letters(&d, i, &design);
+            assert!(!cuts.iter().any(|c| (c.0, c.1) == (0, 1)), "{link:?}: cut after the H: {cuts:?}");
+        }
     }
 
     #[test]

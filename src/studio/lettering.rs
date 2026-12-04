@@ -557,8 +557,10 @@ impl Studio {
         id: &str,
         panel: Option<(crate::theme::Advanced, (usize, usize))>,
         pairs: &[usize],
+        mut link: Option<&mut Option<(f64, zigzag::params::Join)>>,
     ) -> (bool, bool) {
         use crate::theme::{ShowValue as _, icon_button};
+        use zigzag::params::Join;
         use zigzag::document::Align;
         let mut committed = false;
         let mut more = false;
@@ -645,6 +647,49 @@ impl Studio {
             if fm.rare(spec.spacing_mm != usual.spacing_mm) {
                 fm.row(tr("Tracking"), |ui, _| {
                     committed |= num(ui, &mut spec.spacing_mm, -1.0..=5.0, 0.1, tr("Letter spacing"))
+                });
+            }
+            // The letters linked: near ones joined at their nearest points,
+            // far ones cut. (A property of the text, kept on its params, not
+            // in the spec: only the panel has it.)
+            if let Some(link) = link.as_deref_mut().filter(|l| fm.rare(l.is_some())) {
+                fm.row(tr("Link Letters"), |ui, lid| {
+                    let was = *link;
+                    let mode = |l: Option<(f64, Join)>| match l {
+                        None => tr("Off"),
+                        Some((_, Join::Jump)) => tr("Jump"),
+                        Some((_, Join::Run)) => tr("Run"),
+                    };
+                    let mut pick = was;
+                    let gap = was.map_or(zigzag::params::DEFAULT_LINK.0, |l| l.0);
+                    egui::ComboBox::from_id_salt("link-letters")
+                        .selected_text(crate::theme::value_text(ui, mode(was)))
+                        // (Room left beside it for the limit.)
+                        .width((ui.available_width() - 64.0).clamp(40.0, ui.spacing().combo_width))
+                        .truncate()
+                        .show_value(ui, |ui| {
+                            ui.selectable_value(&mut pick, None, tr("Off")).on_hover_text(tr(
+                                "Each letter is left to the planner: cut, unless a hidden way is found",
+                            ));
+                            ui.selectable_value(&mut pick, Some((gap, Join::Jump)), tr("Jump")).on_hover_text(tr(
+                                "Letters up to this far apart are joined by a jump from the nearest points; farther ones are cut",
+                            ));
+                            ui.selectable_value(&mut pick, Some((gap, Join::Run)), tr("Run")).on_hover_text(tr(
+                                "Letters up to this far apart are joined by a run sewn straight across from the nearest points; farther ones are cut",
+                            ));
+                        })
+                        .response
+                        .labelled_by(lid);
+                    if let Some((mut mm, j)) = pick {
+                        // (The agent sets 0 to 100 mm; number_of leaves what is there
+                        // unclamped, or showing the row would rewrite it.)
+                        let mm_unit = crate::theme::unit(ui, " mm");
+                        crate::theme::number_of(ui, &mut mm, false, mm_unit, |d| {
+                            d.range(0.0..=100.0).speed(0.1)
+                        });
+                        pick = Some((mm, j));
+                    }
+                    *link = pick;
                 });
             }
             // Kerning, as VectorCraft's: of the pair of letters the caret's
@@ -1757,7 +1802,7 @@ impl Studio {
             .anchor(egui::Align2::CENTER_TOP, egui::Vec2::new(0.0, 90.0))
             .default_width(360.0)
             .show(ctx, |ui| {
-                picked |= Self::text_fields(ui, &mut spec, &fonts, &mut filter, "new-text", None, &[]).0;
+                picked |= Self::text_fields(ui, &mut spec, &fonts, &mut filter, "new-text", None, &[], None).0;
                 ui.add_space(crate::theme::space::XS);
                 ui.add_space(crate::theme::space::S);
                 // A button row (right-aligned), only as tall as its buttons.
@@ -1817,8 +1862,22 @@ impl Studio {
         let of = (self.active_tab(), uid);
         let typing = self.lettering.typing.as_ref().filter(|t| t.uid == uid);
         let pairs = typing.map(|t| t.kern_pairs()).unwrap_or_default();
-        let (commit, more) =
-            Self::text_fields(ui, &mut spec, &fonts, &mut filter, "edit-text", Some((how, of)), &pairs);
+        let mut link = self.doc.shapes[index].params.link;
+        let (commit, more) = Self::text_fields(
+            ui,
+            &mut spec,
+            &fonts,
+            &mut filter,
+            "edit-text",
+            Some((how, of)),
+            &pairs,
+            Some(&mut link),
+        );
+        if link != self.doc.shapes[index].params.link {
+            let pr = &mut self.doc.shapes[index].params;
+            pr.link = link;
+            pr.agent_set = None;
+        }
         self.show_more(ui, "lettering", how, more);
         self.lettering.font_filter = filter;
         // Kerned while it's typed: part of that, as Option+←/→ is.
