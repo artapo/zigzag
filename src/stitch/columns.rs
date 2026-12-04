@@ -131,6 +131,11 @@ struct Seen {
     /// Their columns between points, which turning `flats` on leaves as
     /// they were (and is the work of finding, for a long stroke).
     points: std::collections::HashMap<u64, Option<Rails>>,
+    /// The column [`narrowest`] finds for a piece with one cut end, before
+    /// [`squarer`] is asked of it: the same whether `chords` is on or not,
+    /// and the work of finding it. The pieces here are the ones whose
+    /// column does depend on `chords`.
+    narrow: std::collections::HashMap<u64, Option<Rails>>,
 }
 
 /// What a piece's [`Piece::found`] has to go by, and tells the search.
@@ -144,6 +149,8 @@ struct Ends {
     chance: bool,
     /// Its column between points, once it's been found.
     points: Option<Option<Rails>>,
+    /// See [`Seen::narrow`], once it's been found.
+    narrow: Option<Option<Rails>>,
 }
 
 pub(super) fn area(pts: &[P]) -> f64 {
@@ -629,6 +636,11 @@ impl Piece {
             } else {
                 seen.points.remove(&key)
             },
+            narrow: if seen.columns.contains_key(&key) {
+                None
+            } else {
+                seen.narrow.get(&key).cloned()
+            },
             ..Ends::default()
         };
         let found = seen
@@ -640,6 +652,9 @@ impl Piece {
         }
         if let Some(points) = how.points.filter(|_| how.chance || seen.flats) {
             seen.points.insert(key, points);
+        }
+        if let Some(narrow) = how.narrow {
+            seen.narrow.entry(key).or_insert(narrow);
         }
         match found {
             Found::None => None,
@@ -769,25 +784,28 @@ impl Piece {
                     closed: false,
                     sync: Vec::new(),
                 };
-                let mut tries: Vec<Rails> = Vec::new();
-                let m = whole.len();
-                for k in 1..m.saturating_sub(2) {
-                    let d = |a: usize, b: usize| (whole[b] - whole[a]).norm();
-                    let turn = |a: P, b: P| cross(a, b).atan2(a.x * b.x + a.y * b.y);
-                    if whole[k].dist(whole[k + 1]) <= AUTO_MAX_WIDTH
-                        && turn(d(k - 1, k), d(k, k + 1)) > END_TURN
-                        && turn(d(k, k + 1), d(k + 1, k + 2)) > END_TURN
-                    {
-                        tries.push(rails(&whole[..=k], &whole[k + 1..]));
+                let narrow = how.narrow.get_or_insert_with(|| {
+                    let mut tries: Vec<Rails> = Vec::new();
+                    let m = whole.len();
+                    for k in 1..m.saturating_sub(2) {
+                        let d = |a: usize, b: usize| (whole[b] - whole[a]).norm();
+                        let turn = |a: P, b: P| cross(a, b).atan2(a.x * b.x + a.y * b.y);
+                        if whole[k].dist(whole[k + 1]) <= AUTO_MAX_WIDTH
+                            && turn(d(k - 1, k), d(k, k + 1)) > END_TURN
+                            && turn(d(k, k + 1), d(k + 1, k + 2)) > END_TURN
+                        {
+                            tries.push(rails(&whole[..=k], &whole[k + 1..]));
+                        }
                     }
-                }
-                let flat = tries.len();
-                let step = (polyline_length(&whole) / 200.0).max(1.0);
-                let pts = crate::geom::resample_keep_corners(&whole, step);
-                for k in 1..pts.len().saturating_sub(1) {
-                    tries.push(rails(&pts[..=k], &pts[k..]));
-                }
-                narrowest(tries, flat, outlines, walls).map(|r| {
+                    let flat = tries.len();
+                    let step = (polyline_length(&whole) / 200.0).max(1.0);
+                    let pts = crate::geom::resample_keep_corners(&whole, step);
+                    for k in 1..pts.len().saturating_sub(1) {
+                        tries.push(rails(&pts[..=k], &pts[k..]));
+                    }
+                    narrowest(tries, flat, outlines, walls)
+                });
+                narrow.clone().map(|r| {
                     if how.chords {
                         squarer(r, outlines, walls)
                     } else {
@@ -1128,8 +1146,10 @@ fn stem_end(comp: &[Polyline], columns: &[Rails], k: usize) -> Option<Rails> {
 /// square and carried on into it (see [`stem_end`]; the order they're sewn in
 /// is the planner's), where that leaves no more of its stitches astray or the
 /// shape's cloth bare; and how many ends were.
-fn stem_over(comp: &[Polyline], mut columns: Vec<Rails>) -> (Vec<Rails>, usize) {
+fn stem_over(comp: &[Polyline], cells: &Cells, mut columns: Vec<Rails>) -> (Vec<Rails>, usize) {
     let mut made = 0;
+    // (The bare cloth of `columns`, until one is changed.)
+    let mut bare = None;
     for k in 0..columns.len() {
         for turned in [false, true] {
             let flip = |r: &Rails| if turned { satin::reversed(r) } else { r.clone() };
@@ -1140,9 +1160,10 @@ fn stem_over(comp: &[Polyline], mut columns: Vec<Rails>) -> (Vec<Rails>, usize) 
             };
             trial[k] = flip(&now);
             if astray(comp, &trial[k]) <= astray(comp, &columns[k])
-                && bare_sewn(comp, &trial) <= bare_sewn(comp, &columns) + 1
+                && cells.bare_sewn(&trial) <= *bare.get_or_insert_with(|| cells.bare_sewn(&columns)) + 1
             {
                 columns = trial;
+                bare = None;
                 made += 1;
             }
         }
@@ -1783,6 +1804,12 @@ pub fn split(comp: &[Polyline]) -> Option<Vec<Rails>> {
     let shared = Shared::default();
     let mut seen = Seen::default();
     let plain = split_with(comp, &shared, &mut seen);
+    // (Columns that lean this little cannot be clearly squarer another way:
+    // not by [`clearly_better`], nor by [`stemmed`], which asks for a gain of
+    // [`SQUARER`] in their lean or their worst's.)
+    if plain.as_deref().is_some_and(|p| worst(p) < SQUARER && lean(p) < SQUARER) {
+        return plain;
+    }
     // (Only a shape with a piece that could end flat has another way to
     // be cut. And what the search found of the rest of its pieces, and
     // where they can be cut, stands.)
@@ -1803,8 +1830,17 @@ pub fn split(comp: &[Polyline]) -> Option<Vec<Rails>> {
     let Some(was) = plain else {
         return Some(flat);
     };
-    let better = clearly_better(comp, &flat, &was);
-    stemmed(comp, &shared, if better { flat } else { was })
+    let cells = Cells::new(comp);
+    let better = clearly_better(comp, &cells, &flat, &was);
+    stemmed(comp, &shared, &cells, seen, if better { flat } else { was })
+}
+
+/// The most any one of `columns` leans (see [`lean`]), on average.
+fn worst(columns: &[Rails]) -> f64 {
+    columns
+        .iter()
+        .map(|r| lean(std::slice::from_ref(r)))
+        .fold(0.0, f64::max)
 }
 
 /// How far either side of a point a rail's turn is looked at for a
@@ -1888,7 +1924,7 @@ fn axis_turns(r: &Rails) -> (f64, f64) {
 
 /// A column sewn as a stock satin is: the spacing and underlay its width
 /// gets, short stitches on the inside of a bend. What the rows of
-/// [`crowded`] and [`bare_sewn`] can't say: a column whose inner side
+/// [`crowded`] and [`Cells::bare_sewn`] can't say: a column whose inner side
 /// curls tightly has its points pulled apart (and cloth left bare) by
 /// short stitches, or heaped by the underlay a column just wide enough
 /// for it is given and the narrower pieces it replaces aren't.
@@ -1912,19 +1948,16 @@ fn stitched(r: &Rails) -> Polyline {
     satin::column(r, &sp)
 }
 
-/// How many needle points of `columns` are crowded (see [`crowded_among`])
-/// as they're [`stitched`].
-fn crowded_sewn(columns: &[Rails]) -> usize {
-    let pts: Vec<P> = columns.iter().flat_map(stitched).collect();
-    crowded_among(&pts)
+/// `columns` as they're [`stitched`].
+fn stitches(columns: &[Rails]) -> Vec<Polyline> {
+    columns.iter().map(stitched).collect()
 }
 
-/// [`bare`], with the stitches as they're [`stitched`].
-fn bare_stitched(comp: &[Polyline], columns: &[Rails]) -> usize {
-    bare_by(comp, columns, |r| {
-        let line = stitched(r);
-        line.windows(2).map(|w| (w[0], w[1])).collect()
-    })
+/// How many needle points of columns, as they're [`stitched`], are crowded
+/// (see [`crowded_among`]).
+fn crowded_sewn(lines: &[Polyline]) -> usize {
+    let pts: Vec<P> = lines.iter().flatten().copied().collect();
+    crowded_among(&pts)
 }
 
 /// A shape that is one stroke which only bends (an s, a c, a hook: no
@@ -1960,38 +1993,48 @@ pub fn one_stroke(comp: &[Polyline], was: &[Rails]) -> Option<Rails> {
     if !only_bends(&r) || total < CURL || steepest > GENTLE {
         return None;
     }
-    let (seams_now, seams_was) = (seams(comp, now), seams(comp, was));
-    let (crowd_now, crowd_was) = (crowded_sewn(now), crowded_sewn(was));
+    // (Each test below is of its own: the cheaper first, and the dearer
+    // only for a stroke that has passed them.)
+    let (lean_now, lean_was) = (lean(now), lean(was));
+    // Its ends may be points (a rounded end comes to one), the pieces it
+    // replaces having had cuts to end at.
+    if !(lean_now <= lean_was + SQUARE)
+        || tips(now) > tips(was).max(2)
+        || super::skeleton::crossed(&r)
+        || off(now) > off(was)
+    {
+        return None;
+    }
     let (skew_now, skew_was) = (skewed(comp, now), skewed(comp, was));
-    // Its two ends may be points (a rounded end comes to one), the pieces
-    // it replaces having had cuts to end at.
+    let (seams_now, seams_was) = (seams(comp, now), seams(comp, was));
+    let cells = Cells::new(comp);
+    if skew_now > skew_was || seams_now > seams_was || cells.bare_sewn(now) > cells.bare_sewn(was) {
+        return None;
+    }
+    let (lines_now, lines_was) = (stitches(now), stitches(was));
+    let (crowd_now, crowd_was) = (crowded_sewn(&lines_now), crowded_sewn(&lines_was));
+    if crowd_now > crowd_was || cells.bare_stitched(&lines_now) > cells.bare_stitched(&lines_was) {
+        return None;
+    }
     // Leaning a little more is for fewer seams, crowded points or skewed
     // stitches, not for nothing.
     let better = seams_now < seams_was || crowd_now < crowd_was || skew_now < skew_was;
-    (!super::skeleton::crossed(&r)
-        && off(now) <= off(was)
-        && tips(now) <= tips(was).max(2)
-        && bare_sewn(comp, now) <= bare_sewn(comp, was)
-        && bare_stitched(comp, now) <= bare_stitched(comp, was)
-        && seams_now <= seams_was
-        && crowd_now <= crowd_was
-        && skew_now <= skew_was
-        && (lean(now) <= lean(was) || (better && lean(now) <= lean(was) + SQUARE)))
-    .then_some(r)
+    (lean_now <= lean_was || (better && lean_now <= lean_was + SQUARE)).then_some(r)
 }
 
 /// Whether `now` has columns that lean clearly less than `was`, and nothing
 /// else worse for it: more stitches off the shape, pointed ends, bare cloth
 /// or heaped needle points.
-fn clearly_better(comp: &[Polyline], now: &[Rails], was: &[Rails]) -> bool {
-    let worst = |c: &[Rails]| c.iter().map(|r| lean(std::slice::from_ref(r))).fold(0.0, f64::max);
+fn clearly_better(comp: &[Polyline], cells: &Cells, now: &[Rails], was: &[Rails]) -> bool {
     let off = |c: &[Rails]| c.iter().map(|r| astray(comp, r)).sum::<usize>();
-    lean(now) + SQUARER <= lean(was)
-        && (tips(now) < tips(was) || off(now) < off(was))
-        && worst(now) <= worst(was)
-        && tips(now) <= tips(was)
-        && off(now) <= off(was)
-        && bare(comp, now) <= bare(comp, was)
+    let (tips_now, tips_was) = (tips(now), tips(was));
+    if !(lean(now) + SQUARER <= lean(was)) || tips_now > tips_was || !(worst(now) <= worst(was)) {
+        return false;
+    }
+    let (off_now, off_was) = (off(now), off(was));
+    (tips_now < tips_was || off_now < off_was)
+        && off_now <= off_was
+        && cells.bare(now) <= cells.bare(was)
         && crowded(now) <= crowded(was)
 }
 
@@ -2023,113 +2066,158 @@ fn skewed(comp: &[Polyline], columns: &[Rails]) -> usize {
 /// what the columns' own ends say little of: this was judged on the stitches,
 /// over the bundled faces.) Taken only for a shape with a piece that could end
 /// flat ([`split`] looks no further).
-fn stemmed(comp: &[Polyline], shared: &Shared, was: Vec<Rails>) -> Option<Vec<Rails>> {
-    let mut seen = Seen {
-        flats: true,
-        chords: true,
-        ..Seen::default()
-    };
+fn stemmed(
+    comp: &[Polyline],
+    shared: &Shared,
+    cells: &Cells,
+    mut seen: Seen,
+    was: Vec<Rails>,
+) -> Option<Vec<Rails>> {
+    // (Columns that lean this little can't gain [`SQUARER`] of it.)
+    if worst(&was) < SQUARER && lean(&was) < SQUARER {
+        return Some(was);
+    }
+    // `seen` is the search of [`split`] with columns that may end flat. What
+    // it found of a piece stands, but for the pieces whose column `chords`
+    // changes, and the cuts to make of any (it adds some).
+    seen.chords = true;
+    seen.cuts.clear();
+    seen.pieces.clear();
+    seen.columns.retain(|k, _| !seen.narrow.contains_key(k));
     let Some(cut) = split_with(comp, shared, &mut seen) else {
         return Some(was);
     };
-    let (now, made) = stem_over(comp, cut);
+    let (now, made) = stem_over(comp, cells, cut);
     let off = |c: &[Rails]| c.iter().map(|r| astray(comp, r)).sum::<usize>();
-    let worst = |c: &[Rails]| c.iter().map(|r| lean(std::slice::from_ref(r))).fold(0.0, f64::max);
     let better = made > 0
         && lean(&now) <= lean(&was)
         && worst(&now) <= worst(&was)
         && (lean(&now) + SQUARER <= lean(&was) || worst(&now) + SQUARER <= worst(&was))
         && tips(&now) <= tips(&was)
         && off(&now) <= off(&was)
-        && bare_sewn(comp, &now) <= bare_sewn(comp, &was)
+        && cells.bare_sewn(&now) <= cells.bare_sewn(&was)
         && seams(comp, &now) <= seams(comp, &was)
         && skewed(comp, &now) <= skewed(comp, &was);
     Some(if better { now } else { was })
 }
 
-/// How many cells (a unit square each, well inside `comp`) the rows of
-/// `columns` leave bare, each row taken as thread 4 units wide: a likeness
-/// of what the stitch census counts as cloth showing through. (A shape
-/// of more than [`BARE_CELLS`] of them is looked at through bigger cells,
-/// to as many: the same count of them for either way of cutting it.)
-fn bare(comp: &[Polyline], columns: &[Rails]) -> usize {
-    bare_by(comp, columns, |r| pairs(r, 4.0))
+/// The grid [`Cells::by`] counts bare cells of, over a shape `comp`'s bounds.
+/// Which of its cells lie well inside the shape is the shape's and no
+/// column's: looked at once for each cell, as the columns asked about leave it
+/// unsewn.
+struct Cells<'a> {
+    comp: &'a [Polyline],
+    lo: P,
+    size: f64,
+    w: usize,
+    h: usize,
+    /// By cell: 0 not looked at yet, 1 not well inside, 2 well inside.
+    deep: std::cell::RefCell<Vec<u8>>,
 }
 
-/// [`bare`], with the rows spaced as they're sewn: along the longer side
-/// of a column, a little closer than their width, where `bare` spaces
-/// them along its middle. (Round a bend the rows are further apart on the
-/// outside than along the middle, and leave it bare, the more of it the
-/// longer the column: a bowl cut off its stem would look better off than
-/// the same in one with the stem.)
-fn bare_sewn(comp: &[Polyline], columns: &[Rails]) -> usize {
-    bare_by(comp, columns, |r| satin::pairs_leaning(r, 3.5, 0.0))
-}
-
-fn bare_by(
-    comp: &[Polyline],
-    columns: &[Rails],
-    rows: impl Fn(&Rails) -> Vec<(P, P)>,
-) -> usize {
-    let (mut lo, mut hi) = (
-        P::new(f64::INFINITY, f64::INFINITY),
-        P::new(f64::NEG_INFINITY, f64::NEG_INFINITY),
-    );
-    for p in comp.iter().flatten() {
-        lo = P::new(lo.x.min(p.x), lo.y.min(p.y));
-        hi = P::new(hi.x.max(p.x), hi.y.max(p.y));
+impl<'a> Cells<'a> {
+    fn new(comp: &'a [Polyline]) -> Self {
+        let (mut lo, mut hi) = (
+            P::new(f64::INFINITY, f64::INFINITY),
+            P::new(f64::NEG_INFINITY, f64::NEG_INFINITY),
+        );
+        for p in comp.iter().flatten() {
+            lo = P::new(lo.x.min(p.x), lo.y.min(p.y));
+            hi = P::new(hi.x.max(p.x), hi.y.max(p.y));
+        }
+        let size = ((hi.x - lo.x + 1.0) * (hi.y - lo.y + 1.0) / BARE_CELLS)
+            .sqrt()
+            .max(1.0);
+        let (w, h) = (
+            ((hi.x - lo.x) / size).ceil() as usize + 1,
+            ((hi.y - lo.y) / size).ceil() as usize + 1,
+        );
+        Cells {
+            comp,
+            lo,
+            size,
+            w,
+            h,
+            deep: std::cell::RefCell::new(vec![0; w * h]),
+        }
     }
-    let size = ((hi.x - lo.x + 1.0) * (hi.y - lo.y + 1.0) / BARE_CELLS)
-        .sqrt()
-        .max(1.0);
-    let (w, h) = (
-        ((hi.x - lo.x) / size).ceil() as usize + 1,
-        ((hi.y - lo.y) / size).ceil() as usize + 1,
-    );
-    let reach = (2.0 / size).ceil() as i32;
-    let mut sewn = vec![false; w * h];
-    for (a, b) in columns.iter().flat_map(rows) {
-        let n = a.dist(b).ceil().max(1.0) as usize;
-        for k in 0..=n {
-            let p = a.lerp(b, k as f64 / n as f64);
-            let (cx, cy) = ((p.x - lo.x) / size, (p.y - lo.y) / size);
-            for dy in -reach..=reach {
-                for dx in -reach..=reach {
-                    let (x, y) = (cx.floor() as i32 + dx, cy.floor() as i32 + dy);
-                    if ((x as f64 + 0.5 - cx).hypot(y as f64 + 0.5 - cy)) * size <= 2.0
-                        && x >= 0
-                        && y >= 0
-                        && (x as usize) < w
-                        && (y as usize) < h
-                    {
-                        sewn[y as usize * w + x as usize] = true;
+
+    /// How many cells (a unit square each, well inside `comp`) the rows of
+    /// `columns` leave bare, each row taken as thread 4 units wide: a likeness
+    /// of what the stitch census counts as cloth showing through. (A shape
+    /// of more than [`BARE_CELLS`] of them is looked at through bigger cells,
+    /// to as many: the same count of them for either way of cutting it.)
+    fn bare(&self, columns: &[Rails]) -> usize {
+        self.by(columns.iter().flat_map(|r| pairs(r, 4.0)))
+    }
+
+    /// [`Cells::bare`], with the rows spaced as they're sewn: along the longer side
+    /// of a column, a little closer than their width, where `bare` spaces
+    /// them along its middle. (Round a bend the rows are further apart on the
+    /// outside than along the middle, and leave it bare, the more of it the
+    /// longer the column: a bowl cut off its stem would look better off than
+    /// the same in one with the stem.)
+    fn bare_sewn(&self, columns: &[Rails]) -> usize {
+        self.by(columns.iter().flat_map(|r| satin::pairs_leaning(r, 3.5, 0.0)))
+    }
+
+    /// [`Cells::bare`], with the stitches as they're [`stitched`].
+    fn bare_stitched(&self, lines: &[Polyline]) -> usize {
+        self.by(lines.iter().flat_map(|l| l.windows(2).map(|w| (w[0], w[1]))))
+    }
+
+    fn by(&self, rows: impl Iterator<Item = (P, P)>) -> usize {
+        let (lo, size, w, h) = (self.lo, self.size, self.w, self.h);
+        let reach = (2.0 / size).ceil() as i32;
+        let mut sewn = vec![false; w * h];
+        for (a, b) in rows {
+            let n = a.dist(b).ceil().max(1.0) as usize;
+            for k in 0..=n {
+                let p = a.lerp(b, k as f64 / n as f64);
+                let (cx, cy) = ((p.x - lo.x) / size, (p.y - lo.y) / size);
+                for dy in -reach..=reach {
+                    for dx in -reach..=reach {
+                        let (x, y) = (cx.floor() as i32 + dx, cy.floor() as i32 + dy);
+                        if ((x as f64 + 0.5 - cx).hypot(y as f64 + 0.5 - cy)) * size <= 2.0
+                            && x >= 0
+                            && y >= 0
+                            && (x as usize) < w
+                            && (y as usize) < h
+                        {
+                            sewn[y as usize * w + x as usize] = true;
+                        }
                     }
                 }
             }
         }
-    }
-    let inside = |p: P| point_inside(comp, FillRule::EvenOdd, p);
-    let mut count = 0;
-    for y in 0..h {
-        for x in 0..w {
-            let p = P::new(
-                lo.x + (x as f64 + 0.5) * size,
-                lo.y + (y as f64 + 0.5) * size,
-            );
-            if !sewn[y * w + x]
-                && inside(p)
-                && [(3.0, 0.0), (-3.0, 0.0), (0.0, 3.0), (0.0, -3.0)]
-                    .iter()
-                    .all(|&(dx, dy)| inside(P::new(p.x + dx, p.y + dy)))
-            {
-                count += 1;
+        let inside = |p: P| point_inside(self.comp, FillRule::EvenOdd, p);
+        let mut deep = self.deep.borrow_mut();
+        let mut count = 0;
+        for y in 0..h {
+            for x in 0..w {
+                let i = y * w + x;
+                if sewn[i] {
+                    continue;
+                }
+                if deep[i] == 0 {
+                    let p = P::new(
+                        lo.x + (x as f64 + 0.5) * size,
+                        lo.y + (y as f64 + 0.5) * size,
+                    );
+                    let well = inside(p)
+                        && [(3.0, 0.0), (-3.0, 0.0), (0.0, 3.0), (0.0, -3.0)]
+                            .iter()
+                            .all(|&(dx, dy)| inside(P::new(p.x + dx, p.y + dy)));
+                    deep[i] = 1 + u8::from(well);
+                }
+                count += usize::from(deep[i] == 2);
             }
         }
+        count
     }
-    count
 }
 
-/// How many cells [`bare`] looks at, at most.
+/// How many cells [`Cells`] looks at, at most.
 const BARE_CELLS: f64 = 4_000_000.0;
 
 /// How many needle points (the ends of rows 4 units apart) the census
@@ -2986,7 +3074,8 @@ mod tests {
         assert!(a.dist(b) >= 0.9 * rows[toward(4)].0.dist(rows[toward(4)].1));
         // And everything of the shape is covered, inside it.
         assert!(columns.iter().all(|r| astray(&comp, r) == 0));
-        assert!(bare_sewn(&comp, &columns) <= 1, "{} bare", bare_sewn(&comp, &columns));
+        let cells = Cells::new(&comp);
+        assert!(cells.bare_sewn(&columns) <= 1, "{} bare", cells.bare_sewn(&columns));
     }
 
     #[test]
@@ -3066,8 +3155,11 @@ mod tests {
         assert_eq!(tips(std::slice::from_ref(&one)), 0, "an end comes to a point");
         assert!(lean(std::slice::from_ref(&one)) <= lean(&split));
         assert!(skewed(&comp, std::slice::from_ref(&one)) <= skewed(&comp, &split));
-        assert!(crowded_sewn(std::slice::from_ref(&one)) <= crowded_sewn(&split));
-        assert!(bare_sewn(&comp, std::slice::from_ref(&one)) <= bare_sewn(&comp, &split));
+        assert!(
+            crowded_sewn(&stitches(std::slice::from_ref(&one))) <= crowded_sewn(&stitches(&split))
+        );
+        let cells = Cells::new(&comp);
+        assert!(cells.bare_sewn(std::slice::from_ref(&one)) <= cells.bare_sewn(&split));
         // From one terminal to the other: its ends are the two terminals
         // (the rows at its ends are as long as the terminals are across).
         let ends = [
