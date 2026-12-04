@@ -2081,6 +2081,53 @@ mod tests {
         }
     }
 
+    /// A linked four-line text with an object before it and one after (Oswald's, 3 mm
+    /// jump), planned as the studio does, with what it kept, as `edit` leaves it, and
+    /// again as it was: the same stitches as the plan made at first.
+    fn linked_text_edits_leave_the_plan_as_it_was(edit: impl Fn(&mut Document, usize), back: impl Fn(&mut Document, usize)) {
+        let mut d = Document::empty();
+        let spec = |text: &str, size: f64| TextSpec { text: text.into(), font: "Oswald".into(), size_mm: size, kind: Kind::Satin, ..TextSpec::default() };
+        d.add_lettering(&spec("Before", 8.0), (0.0, -60.0)).unwrap();
+        let i = d.add_lettering(&spec("Happy Birthday\nto you, dear", 15.0), (0.0, 0.0)).unwrap();
+        d.add_lettering(&spec("Next", 8.0), (0.0, 60.0)).unwrap();
+        d.shapes[i].params.link = Some((3.0, crate::params::Join::Jump));
+        let key = |p: &crate::design::Design| {
+            let runs: Vec<(bool, usize)> = p.blocks.iter().flat_map(|b| b.runs.iter().map(|r| (r.trim_before, r.pts.len()))).collect();
+            (p.trim_count(), runs)
+        };
+        let fresh = key(&d.plan());
+        let mut cache = crate::design::PlanCache::default();
+        assert_eq!(key(&d.plan_cached(&mut cache)), fresh, "the first plan");
+        edit(&mut d, i);
+        let edited = key(&d.plan_cached(&mut cache));
+        let edited_fresh = key(&d.plan());
+        assert!(edited.0 <= edited_fresh.0, "{} cuts edited, {} planned again", edited.0, edited_fresh.0);
+        back(&mut d, i);
+        assert_eq!(key(&d.plan_cached(&mut cache)), fresh, "as it was");
+    }
+
+    #[test]
+    fn typing_in_a_linked_text_and_deleting_it_again_plans_as_before() {
+        linked_text_edits_leave_the_plan_as_it_was(
+            |d, i| {
+                let mut spec = d.lettering(i).unwrap();
+                spec.text.push_str("ly");
+                d.set_lettering(i, &spec).unwrap();
+            },
+            |d, i| {
+                let mut spec = d.lettering(i).unwrap();
+                spec.text.truncate(spec.text.len() - 2);
+                d.set_lettering(i, &spec).unwrap();
+            },
+        );
+    }
+
+    #[test]
+    fn moving_a_linked_text_and_back_again_plans_as_before() {
+        let by = |dx: f64, dy: f64| move |d: &mut Document, i: usize| d.transform(&[i], crate::geom::translation(P::new(dx, dy))).unwrap();
+        linked_text_edits_leave_the_plan_as_it_was(by(47.0, 13.0), by(-47.0, -13.0));
+    }
+
     #[test]
     fn kerning_moves_the_pair_and_round_trips() {
         let mut d = Document::empty();
