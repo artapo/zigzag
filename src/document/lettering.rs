@@ -2102,6 +2102,9 @@ mod tests {
         let edited = key(&d.plan_cached(&mut cache));
         let edited_fresh = key(&d.plan());
         assert!(edited.0 <= edited_fresh.0, "{} cuts edited, {} planned again", edited.0, edited_fresh.0);
+        let off = crate::design::PlanOptions { cut_exits: crate::design::CutExits::Off, ..d.plan_options() };
+        let off = crate::design::plan(&d.name, &d.shapes, &off).trim_count();
+        assert!(edited.0 <= off, "{} cuts edited, {off} with cut exits off", edited.0);
         back(&mut d, i);
         assert_eq!(key(&d.plan_cached(&mut cache)), fresh, "as it was");
     }
@@ -2117,6 +2120,67 @@ mod tests {
             |d, i| {
                 let mut spec = d.lettering(i).unwrap();
                 spec.text.truncate(spec.text.len() - 2);
+                d.set_lettering(i, &spec).unwrap();
+            },
+        );
+    }
+
+    #[test]
+    fn a_linked_text_joined_to_the_next_object_leaves_from_its_last_letter() {
+        use crate::params::Join;
+        let mut d = Document::empty();
+        let spec = TextSpec { text: "HELLO".into(), font: "Oswald".into(), size_mm: 15.0, kind: Kind::Satin, ..TextSpec::default() };
+        let i = d.add_lettering(&spec, (0.0, 0.0)).unwrap();
+        d.shapes[i].params.link = Some((3.0, Join::Jump));
+        d.shapes[i].params.join = Some(Join::Jump);
+        // A square below and left of the H: the text's point nearest it is on the H,
+        // but the O is sewn last.
+        let b = crate::svg::shapes_bounds(&d.shapes[i..=i]);
+        let mut square = d.shapes[i].clone();
+        let (x, y) = (b.min.x - 100.0, b.max.y + 50.0);
+        square.geometry = Geometry::Fill {
+            rings: vec![vec![P::new(x, y), P::new(x + 100.0, y), P::new(x + 100.0, y + 100.0), P::new(x, y + 100.0)]],
+            rule: crate::geom::FillRule::NonZero,
+        };
+        square.params = crate::params::Params::parse("x_fill");
+        square.uid = usize::MAX;
+        d.shapes.push(square);
+        let marks = d.letter_marks().into_iter().find(|m| m.0 == i).unwrap().1;
+        let last = marks.len() - 1;
+        let p = d.plan();
+        let exit = p.exits.iter().rfind(|e| e.shape == i).expect("the text leaves for the square");
+        assert_eq!(crate::design::letter_at(&marks, exit.wanted), Some(last), "{:?}", exit.wanted);
+    }
+
+    #[test]
+    fn typing_at_the_front_of_a_linked_text_and_deleting_it_again_plans_as_before() {
+        // (Every letter after it is a glyph further on: what the text had for a glyph
+        // is another letter's now.)
+        linked_text_edits_leave_the_plan_as_it_was(
+            |d, i| {
+                let mut spec = d.lettering(i).unwrap();
+                spec.text.insert(0, 'X');
+                d.set_lettering(i, &spec).unwrap();
+            },
+            |d, i| {
+                let mut spec = d.lettering(i).unwrap();
+                spec.text.remove(0);
+                d.set_lettering(i, &spec).unwrap();
+            },
+        );
+    }
+
+    #[test]
+    fn deleting_a_letter_in_the_middle_of_a_linked_text_and_typing_it_again_plans_as_before() {
+        linked_text_edits_leave_the_plan_as_it_was(
+            |d, i| {
+                let mut spec = d.lettering(i).unwrap();
+                assert_eq!(spec.text.remove(6), 'B');
+                d.set_lettering(i, &spec).unwrap();
+            },
+            |d, i| {
+                let mut spec = d.lettering(i).unwrap();
+                spec.text.insert(6, 'B');
                 d.set_lettering(i, &spec).unwrap();
             },
         );

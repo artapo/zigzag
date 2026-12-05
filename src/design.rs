@@ -552,6 +552,12 @@ pub struct LetterMark {
     pub after: Option<crate::params::Link>,
 }
 
+/// Whether a text's letters link: all of them (its `link`), or where a letter says so.
+fn letters_link(text: &Shape, marks: &[LetterMark]) -> bool {
+    text.params.link.is_some()
+        || marks.iter().any(|m| matches!(m.after, Some(crate::params::Link::Jump | crate::params::Link::Run)))
+}
+
 /// The glyph of `marks` that point `p` is in: the one whose space holds
 /// it, else the nearest (a stroke that overhangs its own space, as an
 /// italic's does).
@@ -1316,7 +1322,8 @@ fn fraction_near(pts: &[P], p: P) -> (f64, f64) {
         return (0.0, pts.first().map_or(f64::INFINITY, |q| q.dist(p)));
     }
     let (d, along) = nearest_along(pts, p);
-    ((along / total).clamp(0.0, 0.9999), d)
+    // (Short of 1, as written with three places: "1" and up is another outline.)
+    ((along / total).clamp(0.0, 0.999), d)
 }
 
 /// The point `t` of the way along a shape's outline (where its start
@@ -1356,7 +1363,8 @@ pub fn outline_param(g: &Geometry, p: P) -> Option<f64> {
         if let Some(o) = o.as_deref().filter(|_| k != main) {
             let (t, d) = fraction_near(o, p);
             if d < best.1 - 1e-9 {
-                best = (1.0 + k as f64 + t, d);
+                // (Not on its very start: written "1", that is the main outline's end, as before.)
+                best = (1.0 + k as f64 + t.max(0.001), d);
             }
         }
     }
@@ -4345,8 +4353,8 @@ pub struct PlanCache {
     /// Satins' columns and travel's hiding places (see [`Kept`]).
     kept: Kept,
     /// The cuts of the last plan whose letters leave and enter near each other
-    /// (the text, the glyph the thread leaves, whether a column was split for it).
-    cut_exits: Vec<(usize, usize, bool)>,
+    /// (the text, the glyph the thread leaves, the one it enters, whether a column was split for it).
+    cut_exits: Vec<(usize, usize, usize, bool)>,
     /// The links the text's limit asked for (a jump or run) that were left to end
     /// where the letter ends and so came out cut (the text, the glyph).
     refused_links: Vec<(usize, usize)>,
@@ -4555,9 +4563,7 @@ fn plan_decided(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut Pla
     for (si, marks) in &opt.letters {
         let si = *si;
         let Some(pos) = order.iter().position(|&j| j == si) else { continue };
-        let links = shapes[si].params.link.is_some()
-            || marks.iter().any(|m| matches!(m.after, Some(crate::params::Link::Jump | crate::params::Link::Run)));
-        if !sewn(si) || !links {
+        if !sewn(si) || !letters_link(&shapes[si], marks) {
             continue;
         }
         let mut near: Vec<usize> = order[..pos].iter().rev().copied().find(|&j| sewn(j)).into_iter().collect();
@@ -4614,7 +4620,7 @@ fn plan_decided(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut Pla
 /// the ways for the whole text.
 fn decide_ways(name: &str, alone: &[Shape], t: usize, opt: &PlanOptions, cache: &mut PlanCache) -> (Option<Design>, TextWays) {
     let marks = &opt.letters[0].1;
-    let (same, keys) = letter_keys(alone, t, marks, opt);
+    let (same, keys, near) = letter_keys(alone, t, marks, opt);
     let decided: Vec<&(LetterKey, GlyphWay)> = cache.ways.values().flat_map(|w| w.letters.iter()).collect();
     let seeds: Vec<Option<GlyphWay>> = keys.iter().map(|k| decided.iter().find(|d| d.0.same(k)).map(|d| d.1)).collect();
     let missing: Vec<usize> = (0..keys.len()).filter(|&g| seeds[g].is_none()).collect();
@@ -4635,11 +4641,13 @@ fn decide_ways(name: &str, alone: &[Shape], t: usize, opt: &PlanOptions, cache: 
                 ways.put(&mut o, t, marks.len());
                 o
             };
-            let off = PlanOptions { cut_exits: CutExits::Off, cut_exits_for: Vec::new(), ..planned(&ways) };
+            // (Off as the planner has it, not with the ways guessed: a cut one of those
+            // forces would be in both, and never seen to cost one.)
+            let off = PlanOptions { cut_exits: CutExits::Off, cut_exits_for: Vec::new(), ..opt.clone() };
             let plain = plan_hidden(name, alone, &off, cache);
             let was = costs.of(&plain);
             // (The letters beside those that weren't decided: their costs may change.)
-            let beside = |g: usize| missing.iter().any(|&m| m + 1 >= g && m <= g + 1);
+            let beside = |g: usize| missing.iter().any(|&m| near[m].contains(&g));
             // The text with the ways of the letters decided and the others as the design has
             // them, the cuts beside a letter that's worse than the planner's sewn the way below,
             // as [`keep_cuts_no_worse`] does, a few times at most. (The first letter's entry
@@ -4660,8 +4668,8 @@ fn decide_ways(name: &str, alone: &[Shape], t: usize, opt: &PlanOptions, cache: 
                     break;
                 }
                 let mut changed = false;
-                for &(si, g, _) in &cuts {
-                    if si != t || !missing.contains(&g) || !bad.iter().any(|&l| l + 1 >= g && l <= g + 1) {
+                for &(si, g, h, _) in &cuts {
+                    if si != t || !missing.contains(&g) || !bad.iter().any(|&l| near[g].start() <= &l && l <= h) {
                         continue;
                     }
                     let now = ways.cut_exits_for.iter().rev().find(|c| c.0 == g).map_or(ways.cut_exits, |c| c.1);
@@ -4711,13 +4719,18 @@ impl LetterKey {
 
 /// A key for each letter of a text (text `t` of `shapes`, whose letters are `marks`) that
 /// stands for what its cuts are decided on: the outlines and boxes of the letter and the
-/// ones either side of it, as they are placed relative to it, the text's settings, and the
+/// letters either side of it (past a space), as they are placed relative to it, the text's settings, and the
 /// plan options in `opt`; and, for the first letter and the last, the object sewn before
 /// the text and the one after it, as placed relative to it (the thread comes from the one and
 /// goes to the other), and for all of them an object sewn after the text that reaches over it
 /// (what's sewn over it changes every letter). So it's the same where the text has moved, or letters
-/// were typed beyond it.
-fn letter_keys(shapes: &[Shape], t: usize, marks: &[LetterMark], opt: &PlanOptions) -> (u64, Vec<LetterKey>) {
+/// were typed beyond it. (And for each letter the glyphs its key is of: it and those either side.)
+fn letter_keys(
+    shapes: &[Shape],
+    t: usize,
+    marks: &[LetterMark],
+    opt: &PlanOptions,
+) -> (u64, Vec<LetterKey>, Vec<std::ops::RangeInclusive<usize>>) {
     use std::hash::{Hash, Hasher};
     fn parts(g: &Geometry) -> Vec<(&[P], bool)> {
         match g {
@@ -4774,12 +4787,20 @@ fn letter_keys(shapes: &[Shape], t: usize, marks: &[LetterMark], opt: &PlanOptio
         })
     };
     let after_over = over(after);
+    // (The letters either side: the glyphs with parts before and after it, past a space.)
+    let beside: Vec<std::ops::RangeInclusive<usize>> = (0..marks.len())
+        .map(|g| {
+            let lo = (0..g).rev().find(|&k| !by_letter[k].is_empty()).unwrap_or(g);
+            let hi = (g + 1..marks.len()).find(|&k| !by_letter[k].is_empty()).unwrap_or(g);
+            lo..=hi
+        })
+        .collect();
     let keys = (0..marks.len())
         .map(|g| {
             let mut p = Print { exact: hasher(), near: Vec::new(), from: marks[g].corners[0] };
             base.hash(&mut p.exact);
             p.shape(text, false);
-            for k in g.saturating_sub(1)..=(g + 1).min(marks.len() - 1) {
+            for k in beside[g].clone() {
                 (k as isize - g as isize, marks[k].after).hash(&mut p.exact);
                 for &c in &marks[k].corners {
                     p.part(&[c], true);
@@ -4797,7 +4818,7 @@ fn letter_keys(shapes: &[Shape], t: usize, marks: &[LetterMark], opt: &PlanOptio
             LetterKey { exact: p.exact.finish(), near: p.near }
         })
         .collect();
-    (base, keys)
+    (base, keys, beside)
 }
 
 /// The ways of sewing a text's cuts [`plan_cached`] tries, and the one it keeps: the
@@ -5036,12 +5057,14 @@ fn costs_more_by(
 /// worse have it sewn the next way down and the whole is planned again, a few
 /// times at most; failing that the plain plan stands.
 //
-// ponytail: the text and the objects sewn just before and after it are planned for
-// every way tried, a plan for each of the six to a dozen (the letters' stitches are
-// kept, but the order search and the thread are done again). [`decide_ways`] runs this
-// only for a text decided for the first time, or where the letters that changed come
-// out worse than the planner's own plan with what they had: where it's still too slow,
-// plan only the glyphs near the cuts.
+// shortcut: the text and the objects sewn just before and after it are planned again
+// for every way tried: the plain plan, Ends, up to four rounds of each, and two other
+// ends per cut where only the travel is more (the letters' stitches are kept; the order
+// search and the thread are done again). [`plan_cached_ways`] runs this up to four
+// times, and [`decide_ways`] runs that where no letter was decided before on the same
+// neighbourhood, for any change to the text's settings or the plan options (they're
+// in every letter's key), and where the letters that changed come out worse. Where
+// that is too slow, plan only the glyphs near the cuts.
 fn keep_cuts_no_worse(
     name: &str,
     shapes: &[Shape],
@@ -5063,7 +5086,7 @@ fn keep_cuts_no_worse(
     // to, and what it was planned with.
     let settle = |mut design: Design,
                   mut planned: PlanOptions,
-                  mut cuts: Vec<(usize, usize, bool)>,
+                  mut cuts: Vec<(usize, usize, usize, bool)>,
                   start: CutExits,
                   cache: &mut PlanCache| {
         let mut o = with(start);
@@ -5080,8 +5103,8 @@ fn keep_cuts_no_worse(
             // the letter it enters longer (a column sewn from the end it's entered
             // at, ending there), the next nearest end of the letter before it.
             if bad.is_empty() {
-                for (n, &(si, g, _)) in cuts.iter().enumerate() {
-                    let Some(&(_, after, _)) = cuts.get(n + 1).filter(|c| c.0 == si) else { continue };
+                for (n, &(si, g, _, _)) in cuts.iter().enumerate() {
+                    let Some(&(_, after, _, _)) = cuts.get(n + 1).filter(|c| c.0 == si) else { continue };
                     let longer = |key: &(usize, usize)| cost.get(key).is_some_and(|c| c[3] > base.get(key).map_or(0, |b| b[3]));
                     if !longer(&(si, after)) {
                         continue;
@@ -5103,8 +5126,8 @@ fn keep_cuts_no_worse(
                 }
             }
             let mut changed = false;
-            for &(si, g, _) in &cuts {
-                if !overall && !bad.iter().any(|&(s, l)| s == si && l + 1 >= g && l <= g + 1) {
+            for &(si, g, h, _) in &cuts {
+                if !overall && !bad.iter().any(|&(s, l)| s == si && l + 1 >= g && l <= h) {
                     continue;
                 }
                 let now = o.cut_exits_for.iter().rev().find(|c| (c.0, c.1) == (si, g)).map_or(o.cut_exits, |c| c.2);
@@ -5163,8 +5186,9 @@ fn plan_hidden(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut Plan
     });
     let shapes = shown.as_deref().unwrap_or(shapes);
     // Objects joined at their nearest points are kept only where that costs no more
-    // cuts than joining them where each happens to end (as before there were nearest
-    // points): the exit can split a fill, or move where its parts are sewn.
+    // cuts, then no more cuts and jumps, than joining them where each happens to end (as
+    // before there were nearest points): the exit can split a fill, or move where its
+    // parts are sewn.
     let (near, linked) = plan_shown(name, shapes, opt, cache, true);
     if !linked {
         return near;
@@ -5175,7 +5199,7 @@ fn plan_hidden(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut Plan
         cache.entry_cut,
     );
     let (plain, _) = plan_shown(name, shapes, opt, cache, false);
-    if near.trim_count() <= plain.trim_count() {
+    if (near.trim_count(), trims_and_jumps(&near)) <= (plain.trim_count(), trims_and_jumps(&plain)) {
         (cache.cut_exits, cache.refused_links, cache.entry_cut) = said;
         near
     } else {
@@ -5436,34 +5460,56 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
     }
     // Objects joined by a jump or a run are linked at the points of them
     // nearest each other: where the one ends and the next begins, unless
-    // either was told (`end`, `start`).
+    // either was told (`end`, `start`), or the next has a way drawn to it (`via`).
     let mut link_start: Vec<Option<P>> = vec![None; entries.len()];
     let mut link_end: Vec<Option<P>> = vec![None; entries.len()];
     let mut linked = false;
     for k in 0..if nearest { entries.len().saturating_sub(1) } else { 0 } {
-        let of = |i: usize| {
-            let e = &entries[i];
-            let shape = e.joined.as_ref().unwrap_or(&shapes[e.si]);
-            let g = e.joined.as_ref().map_or(&geometry[e.si], |s| &s.geometry);
-            (shape, g)
-        };
-        let ((a, ga), (b, gb)) = (of(k), of(k + 1));
+        let shape_of = |i: usize| entries[i].joined.as_ref().unwrap_or(&shapes[entries[i].si]);
+        let (a, b) = (shape_of(k), shape_of(k + 1));
         if a.params.join.is_none()
             || a.params.trim == Some(true)
             || a.params.stop == Some(true)
             || b.params.trim_before == Some(true)
+            || b.params.via.is_some()
             || a.color != b.color
         {
             continue;
         }
+        // (A text whose letters link is entered at its first letter and left from its
+        // last: the nearest points are of that letter.)
+        let edges_of = |i: usize, last: bool| {
+            let e = &entries[i];
+            let shape = shape_of(i);
+            let g = e.joined.as_ref().map_or(&geometry[e.si], |s| &s.geometry);
+            let lines: Vec<(&[P], bool)> = match g {
+                Geometry::Fill { rings, .. } => rings.iter().map(|r| (r.as_slice(), true)).collect(),
+                Geometry::Stroke { lines, .. } => lines.iter().map(|(l, c)| (l.as_slice(), *c)).collect(),
+            };
+            let half = if let Geometry::Stroke { width, .. } = g { width / 2.0 } else { 0.0 };
+            match opt.letters.iter().find(|l| l.0 == e.si && letters_link(shape, &l.1)) {
+                Some((_, marks)) => {
+                    let glyph = |l: &[P]| {
+                        let n = l.len().max(1) as f64;
+                        letter_at(marks, l.iter().fold(P::default(), |a, &q| a + q) * (1.0 / n)).unwrap_or(0)
+                    };
+                    let ends = lines.iter().map(|l| glyph(l.0));
+                    let at = if last { ends.max() } else { ends.min() };
+                    let of_letter: Vec<(&[P], bool)> = lines.iter().copied().filter(|l| Some(glyph(l.0)) == at).collect();
+                    ShapeEdges::of_lines(&of_letter, half)
+                }
+                None => ShapeEdges::of_lines(&lines, half),
+            }
+        };
+        let (ga, gb) = (edges_of(k, true), edges_of(k + 1, false));
         let end = a.params.end.and_then(|t| outline_at(&a.geometry, t));
         let start = b.params.start.and_then(|t| outline_at(&b.geometry, t));
         match (end, start) {
             (Some(_), Some(_)) => {}
-            (Some(e), None) => link_start[k + 1] = nearest_on(&ShapeEdges::of(gb), e),
-            (None, Some(s)) => link_end[k] = nearest_on(&ShapeEdges::of(ga), s),
+            (Some(e), None) => link_start[k + 1] = nearest_on(&gb, e),
+            (None, Some(s)) => link_end[k] = nearest_on(&ga, s),
             (None, None) => {
-                if let Some((p, q, _)) = closest_points(&ShapeEdges::of(ga), &ShapeEdges::of(gb)) {
+                if let Some((p, q, _)) = closest_points(&ga, &gb) {
                     (link_end[k], link_start[k + 1]) = (Some(p), Some(q));
                 }
             }
@@ -6126,14 +6172,8 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
         // leaving from the point nearest the next and the next entering at
         // its nearest the first. (Not one of several threads: a group of
         // those would be cut among the letters.)
-        let linked: Option<&[LetterMark]> = letter_marks.filter(|marks| {
-            (shape.params.link.is_some()
-                || marks.iter().any(|m| {
-                    matches!(m.after, Some(crate::params::Link::Jump | crate::params::Link::Run))
-                }))
-                && sr.colors.is_empty()
-                && sr.stops.is_empty()
-        });
+        let linked: Option<&[LetterMark]> =
+            letter_marks.filter(|marks| letters_link(shape, marks) && sr.colors.is_empty() && sr.stops.is_empty());
         // What the thread does going on from each letter (by its glyph).
         let mut letter_links: HashMap<usize, crate::params::Link> = HashMap::new();
         // Which of those the text's own link decided by the gap (not a
@@ -6147,6 +6187,8 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
         // and those that enter at one.
         let mut trim_exit: HashSet<usize> = HashSet::new();
         let mut trim_entry: HashSet<usize> = HashSet::new();
+        // (And the letter each of those cuts goes to: the next with parts, past a space.)
+        let mut trim_into: HashMap<usize, usize> = HashMap::new();
         let mut trim_edges: HashMap<usize, ShapeEdges> = HashMap::new();
         // (And whether each letter that leaves does so the way [`CutExits::Near`] says.)
         let mut trim_near: HashMap<usize, bool> = HashMap::new();
@@ -6337,6 +6379,7 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
                             made[first_at[k]..first_at[k + 1]].iter_mut().for_each(|s| s.start = Some(y));
                             trim_exit.insert(g);
                             trim_entry.insert(h);
+                            trim_into.insert(g, h);
                         }
                     }
                 }
@@ -7389,7 +7432,7 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
                         reached: *pts.last().unwrap(),
                     });
                     if let Some(g) = at_letter.filter(|g| trim_exit.contains(g)) {
-                        cache.cut_exits.push((si, g, split_made));
+                        cache.cut_exits.push((si, g, trim_into.get(&g).copied().unwrap_or(g + 1), split_made));
                     }
                 }
                 let start = pts[0];
@@ -10994,6 +11037,45 @@ mod tests {
             "{:?}",
             d.blends
         );
+    }
+
+    #[test]
+    fn a_run_to_an_object_with_a_way_drawn_to_it_goes_from_where_the_last_one_ends() {
+        use crate::params::Join;
+        let mut a = shape(fill(sq(0.0, 0.0, 100.0)), Kind::Fill, [0; 3]);
+        a.params.join = Some(Join::Run);
+        let mut b = shape(fill(sq(400.0, 0.0, 100.0)), Kind::Fill, [0; 3]);
+        b.params.via = Some(vec![crate::params::LinePoint::corner(20.0, 30.0)]);
+        let shapes = [a, b];
+        let opt = PlanOptions::default();
+        // (The way drawn is the person's: not from and to the nearest points.)
+        let (as_before, _) = plan_shown("p", &shapes, &opt, &mut PlanCache::default(), false);
+        let (d, linked) = plan_shown("p", &shapes, &opt, &mut PlanCache::default(), true);
+        assert!(!linked);
+        assert!(same_stitches(&d, &as_before));
+    }
+
+    #[test]
+    fn a_start_or_end_on_the_main_outline_just_short_of_its_end_is_there_when_read_back() {
+        // The main outline is the second ring (the bigger): "1" would be the first ring's start.
+        let g = Geometry::Fill {
+            rings: vec![rect(500.0, 0.0, 50.0, 50.0), rect(0.0, 0.0, 300.0, 300.0)],
+            rule: FillRule::NonZero,
+        };
+        // A hair before the main ring's first point, going round.
+        let ring = match &g {
+            Geometry::Fill { rings, .. } => rings[1].clone(),
+            Geometry::Stroke { .. } => unreachable!(),
+        };
+        let (first, last) = (ring[0], *ring.last().unwrap());
+        let p = first + (last - first) * (0.01 / first.dist(last));
+        for t in [outline_param(&g, p).unwrap(), outline_param(&g, P::new(520.0, 0.0)).unwrap()] {
+            let read = Params::parse(&format!("x_st={}", crate::params::fmt_num(t))).start.unwrap();
+            let (a, b) = (outline_at(&g, t).unwrap(), outline_at(&g, read).unwrap());
+            assert!(a.dist(b) < 1.0, "{t} written, {read} read: {a:?} and {b:?}");
+        }
+        // Files saved before wrote a point just short of the main outline's end as "1".
+        assert_eq!(Params::parse("x_st=1").start, Some(0.0));
     }
 
     #[test]

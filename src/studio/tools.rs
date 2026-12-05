@@ -255,6 +255,19 @@ fn text_props(new: bool) -> Value {
 /// text is made first and these set on the object after, so the caller
 /// checks them on a scratch `Params` before changing anything. Returns
 /// whether any was given.
+/// The agent's `letters` checked against the glyphs of the text as it will be (`glyphs`,
+/// laid out only if letters are given; None where it can't be): before anything changes,
+/// as a tool's error doesn't undo what it did. (Only the letters given now: a text edited
+/// shorter may keep marks past its end.)
+fn check_letters(args: &Value, glyphs: impl FnOnce() -> Option<usize>) -> Result<(), String> {
+    let Some(list) = args.get("letters").and_then(Value::as_array) else { return Ok(()) };
+    let Some(glyphs) = glyphs() else { return Ok(()) };
+    match list.iter().filter_map(|l| l.get("letter")?.as_u64()).find(|&k| k >= glyphs as u64) {
+        Some(k) => Err(format!("letters: letter {k} isn't in the text, whose glyphs are 0 to {}", glyphs.saturating_sub(1))),
+        None => Ok(()),
+    }
+}
+
 fn apply_text_link(p: &mut Params, args: &Value) -> Result<bool, String> {
     use zigzag::params::{DEFAULT_LINK, Join, Link};
     let mut given = false;
@@ -2608,6 +2621,11 @@ impl Studio {
                         (x, y) = (c.x / 10.0, c.y / 10.0);
                         baseline = Some(self.doc.shapes[src].uid);
                     }
+                    check_letters(args, || {
+                        let mut d = self.doc.clone();
+                        let j = d.add_lettering(&spec, (x, y)).ok()?;
+                        Some(d.glyph_boxes(j).len())
+                    })?;
                     let i = self
                         .add_lettering(&spec, (x, y))
                         .map_err(|e| format!("{e:#}"))?;
@@ -2638,6 +2656,12 @@ impl Studio {
                     baseline = Some(self.doc.shapes[src].uid);
                 }
                 let uid = self.doc.shapes[i].uid;
+                check_letters(args, || {
+                    let mut d = self.doc.clone();
+                    d.set_lettering(i, &spec).ok()?;
+                    let j = d.shapes.iter().position(|s| s.uid == uid)?;
+                    Some(d.glyph_boxes(j).len())
+                })?;
                 self.update_lettering(i, &spec)
                     .map_err(|e| format!("{e:#}"))?;
                 let i = self.doc.shapes.iter().position(|s| s.uid == uid).unwrap_or(i);
@@ -7488,6 +7512,14 @@ mod tests {
         assert_eq!(s.doc.shapes[i].params.link, None);
         let bad = s.run_tool("edit_text", &json!({ "object": i, "link": "hop" }));
         assert!(bad.is_error);
+        // A letter the text hasn't got: refused, nothing changed (glyphs 0 to 4).
+        let shapes = s.doc.shapes.len();
+        let bad = s.run_tool("edit_text", &json!({ "object": i, "letters": [{ "letter": 5, "after": "trim" }] }));
+        assert!(bad.is_error);
+        assert_eq!(s.doc.shapes[i].params.letters, Some(vec![(0, zigzag::params::Link::Trim)]));
+        assert!(s.run_tool("add_text", &json!({ "text": "Bo", "letters": [{ "letter": 2, "after": "run" }] })).is_error);
+        assert_eq!(s.doc.shapes.len(), shapes, "the text isn't added");
+        ok(s.run_tool("edit_text", &json!({ "object": i, "letters": [{ "letter": 4, "after": "run" }] })));
     }
 
     #[test]

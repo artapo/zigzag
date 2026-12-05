@@ -821,7 +821,7 @@ impl Studio {
                 })
                 .response
                 .labelled_by(lid)
-                .on_hover_text(tr("How the letters of a text you add from now on are linked: Off, or joined by a Jump or a Run when they are no farther apart than the limit, cut past it. Texts already in the design keep theirs (see Link Letters in the Stitch panel). Saved with the design."));
+                .on_hover_text(tr("How the letters of a text you add from now on are linked: Off, or joined by a Jump or a Run when they are no farther apart than the limit, cut past it. Texts already in the design keep theirs (see Link Letters in the Text panel). Saved with the design."));
             if let Some((mut mm, j)) = pick {
                 // (The agent sets 0 to 100 mm; number_of leaves what is there
                 // unclamped, or showing the row would rewrite it.)

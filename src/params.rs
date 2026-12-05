@@ -921,8 +921,8 @@ impl Params {
             }
             // (1 and up: on another of the shape's outlines; see
             // crate::design::outline_at.)
-            "st" | "start" => self.start = num.map(|v| if v >= 1.0 { v } else { v.rem_euclid(1.0) }),
-            "en" | "end" => self.end = num.map(|v| if v >= 1.0 { v } else { v.rem_euclid(1.0) }),
+            "st" | "start" => self.start = num.map(along_outlines),
+            "en" | "end" => self.end = num.map(along_outlines),
             "trim" => self.trim = flag,
             "trimbefore" => self.trim_before = flag,
             "hide" => self.hide = flag.filter(|&on| on),
@@ -1247,6 +1247,13 @@ pub fn format_motif(lines: &[Vec<(f64, f64)>]) -> String {
         })
         .collect::<Vec<_>>()
         .join("/")
+}
+
+/// A start or end as written: 0–1 along the main outline (wrapped), 1 + k + a fraction
+/// along the k-th. Exactly 1 wraps to 0 on the main outline: files saved before wrote
+/// that for a point just short of its end.
+fn along_outlines(v: f64) -> f64 {
+    if v > 1.0 { v } else { v.rem_euclid(1.0) }
 }
 
 pub fn fmt_num(v: f64) -> String {
