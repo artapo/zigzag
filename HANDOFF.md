@@ -156,18 +156,23 @@ Três revisores leram o PR por partes, (b), (c) e o resto, sem rodar nada. Os ac
 
 Resultados: `--lib` 641 passaram. Studio: 806 passaram e 25 falharam, todos do tipo conhecido (agente/IA, review, language/po, `link::tests`). Nenhum é de letras ou joins.
 
-**Falta (achado durante a verificação):**
-- `tests/zz_hunt_edits.rs` testa 5 fontes × 5 textos × 4 edições. Ainda há 3 edições piores que cut exits Off, todas presentes antes das correções:
-  - Oswald "Hello world" com "X" na frente: 11 contra 10;
-  - Fredoka "Many happy returns", duas edições: 12 e 13 contra 11.
-- **O plano do zero também passa do Off em 4 casos** (já era assim antes): Oswald "Many happy returns" 12/11, Georgia "Happy Birthday" 17/16, Fredoka 13/11 e 14/11. A promessa "nunca pior que Off" não vale nem para o plano do zero. Investigar `plan_cached_ways`/`keep_cuts_no_worse` antes de responder ao Simpsoka.
-- Efeito do achado 1: algumas edições que, por sorte do histórico, saíam melhores que o plano do zero (10 contra 12) agora saem iguais a ele.
-- "Bom ter" da revisão, não feitos:
-  - sair cedo do `plan_hidden` com 0 cortes;
-  - `decide_ways` roda à toa em texto multicolor ou com parada;
-  - duplicações (linha Link Letters / New Links, coordenadas da tesoura, `'r'/'j'`, passo Near→Ends→Off);
-  - `{:.2}` → `{:.3}` em `write_move`;
-  - índices de `letters` não se deslocam quando o texto é editado (já existia antes).
+**Depois da revisão (2026-12-05): dois agentes, trazidos por cherry-pick (`237401a`..`90e371b`, só locais, não enviados):**
+- **Plano do zero pior que Off** (`90e371b`): `plan_cached_ways` também aceita as versões `any_column` / `entry_free` com menos cortes quando não são piores que `plain`; `decide_ways` confere `off_tries` com `plan_cached_ways(off)`.
+  - `zz_hunt_edits`: edições piores que Off 3 → 0; plano do zero pior que Off 4 → 0; editado pior que o do zero: 0.
+  - Teste: `a_linked_text_has_no_more_cuts_than_with_cut_exits_off`.
+  - Uma edição piorou mas fica abaixo do Off: Fredoka "Many happy returns", edição 3, 13 → 14 (Off 15, do zero 14).
+- **Itens "bom ter"** (`237401a`, `a3da264`, `6cbfb55`, `95d65c3`): `plan_hidden` sai cedo sem cortes nem saltos; `plan_decided` pula texto que `plan_shown` não liga; menu de link compartilhado, constantes da tesoura, `Join::code`, `CutExits::below`; `{:.3}` em `write_move`; as marcas por letra acompanham a edição (`set_lettering_placed`, teste `what_is_said_after_a_letter_stays_with_it_when_the_text_changes`).
+- Verificação do branch juntado: `--lib` 644 passaram; studio 806 passaram e 25 falharam, as mesmas 25 de antes.
+- **Custo: editar texto ligado ficou mais lento.** Bench `bench_linked_text_edits`, ms, `7882a3b` → `90e371b` (trims iguais; texto sem ligação e primeiro plano sem mudança):
+
+  | Edição (ligado) | Oswald | Georgia |
+  |---|---|---|
+  | digitar uma letra | ~590 → ~840 | ~1.390 → ~2.140 |
+  | mover o texto | 641 → 808 | ~1.310 → ~1.920 |
+  | editar o vizinho | 333 → 586 | 538 → 1.203 |
+
+  Decidir: manter a garantia "nunca pior que Off" com esse custo, ou fazer a conferência contra Off só quando o resultado editado tiver mais cortes que o guardado.
+- **Não resolvido:** quando todas as letras do texto editado já foram decididas antes (caminho `missing.is_empty()`), `decide_ways` reaproveita as ways sem conferir contra Off.
 
 ### Ponto 4: mapa da divisão
 
@@ -204,7 +209,7 @@ O teste `new_interface_text_is_translatable` falhou depois do ponto 5. Confirmar
 
 1. ~~PR #71, ponto 2~~ (feito em 2026-12-05).
 2. ~~Revisão do PR #71 inteiro~~ (feita e corrigida em 2026-12-05; ver "Falta" acima).
-3. Investigar por que o plano do zero de um texto ligado passa do cut exits Off (e as 3 edições).
+3. ~~Investigar por que o plano do zero de um texto ligado passa do cut exits Off~~ (feito; falta decidir o custo de tempo, ver acima).
 4. Dividir o #71 em (a), (b) e (c).
 5. Atualizar os po.
 6. PR #70: reduzir o resto do tempo e reescrever o texto do PR.
