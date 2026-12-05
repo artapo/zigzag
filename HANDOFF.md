@@ -171,7 +171,8 @@ Resultados: `--lib` 641 passaram. Studio: 806 passaram e 25 falharam, todos do t
   | mover o texto | 641 → 808 | ~1.310 → ~1.920 |
   | editar o vizinho | 333 → 586 | 538 → 1.203 |
 
-  Decidir: manter a garantia "nunca pior que Off" com esse custo, ou fazer a conferência contra Off só quando o resultado editado tiver mais cortes que o guardado.
+  **Tentado e desfeito (2026-12-05): conferir contra Off só quando a edição piora.** Duas medidas de "piorou" foram testadas: mais cortes que o plano anterior do texto, e mais cortes acima do plano Off simples que antes. As duas passam no `--lib` e no `zz_hunt_edits` sem mudança, mas no bench o Oswald, depois do segundo "mover o texto" (32 cortes), fica em 32 ao digitar, contra 29 com a conferência sempre feita. O Georgia quase não ganhou tempo (digitar ainda ~2,7 s), porque digitar costuma acrescentar um corte. Comparar com o próprio histórico não vê esse desvio. Ficou a conferência sempre feita.
+- **Resultado varia entre execuções:** em `decide_ways`, `decided` vem de `cache.ways.values()` (`HashMap`, ordem aleatória por processo) e a semente é o primeiro `same` que bater. Duas execuções iguais deram 29 e 32 no mesmo passo. Ordenar (ou desempatar) a escolha da semente deixaria o resultado determinístico.
 - **Não resolvido:** quando todas as letras do texto editado já foram decididas antes (caminho `missing.is_empty()`), `decide_ways` reaproveita as ways sem conferir contra Off.
 
 ### Ponto 4: mapa da divisão
