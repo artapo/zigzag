@@ -6,7 +6,7 @@ use eframe::egui;
 use crate::fonts::{FontItem, Have};
 use zigzag::document::{TextSpec, font_families};
 use zigzag::geom::P;
-use zigzag::params::Kind;
+use zigzag::params::{Join, Kind};
 use zigzag::{i18n::tr, i18n::trc, tr, trn};
 
 #[derive(Default)]
@@ -291,6 +291,49 @@ fn pct_field(v: &mut f64) -> egui::DragValue<'_> {
     egui::DragValue::new(v).range(20.0..=400.0).speed(1.0).fixed_decimals(0).suffix("%")
 }
 
+/// A letter link's menu (Off, Jump, Run) and, when on, its limit in mm: a text's Link
+/// Letters and the Document's New Links. `tips`: each choice's tooltip, where they have
+/// them. The link picked, and the menu (for a tooltip of its own).
+pub(crate) fn link_menu(
+    ui: &mut egui::Ui,
+    salt: &str,
+    lid: egui::Id,
+    was: Option<(f64, Join)>,
+    tips: Option<[&str; 3]>,
+) -> (Option<(f64, Join)>, egui::Response) {
+    use crate::theme::ShowValue as _;
+    let mode = |l: Option<(f64, Join)>| match l {
+        None => tr("Off"),
+        Some((_, Join::Jump)) => tr("Jump"),
+        Some((_, Join::Run)) => tr("Run"),
+    };
+    let mut pick = was;
+    let gap = was.map_or(zigzag::params::DEFAULT_LINK.0, |l| l.0);
+    let menu = egui::ComboBox::from_id_salt(salt)
+        .selected_text(crate::theme::value_text(ui, mode(was)))
+        // (Room left beside it for the limit.)
+        .width((ui.available_width() - 64.0).clamp(40.0, ui.spacing().combo_width))
+        .truncate()
+        .show_value(ui, |ui| {
+            for (k, l) in [None, Some((gap, Join::Jump)), Some((gap, Join::Run))].into_iter().enumerate() {
+                let r = ui.selectable_value(&mut pick, l, mode(l));
+                if let Some(tips) = tips {
+                    r.on_hover_text(tips[k]);
+                }
+            }
+        })
+        .response
+        .labelled_by(lid);
+    if let Some((mut mm, j)) = pick {
+        // (The agent sets 0 to 100 mm; number_of leaves what is there
+        // unclamped, or showing the row would rewrite it.)
+        let mm_unit = crate::theme::unit(ui, " mm");
+        crate::theme::number_of(ui, &mut mm, false, mm_unit, |d| d.range(0.0..=100.0).speed(0.1));
+        pick = Some((mm, j));
+    }
+    (pick, menu)
+}
+
 /// What a font menu lists: a search field (the keyboard's when the menu
 /// opens, so typing narrows the list straight away) and the fonts: those
 /// on this computer, and the rest of ZigZag's catalogue greyed out with a
@@ -560,7 +603,6 @@ impl Studio {
         mut link: Option<&mut Option<(f64, zigzag::params::Join)>>,
     ) -> (bool, bool) {
         use crate::theme::{ShowValue as _, icon_button};
-        use zigzag::params::Join;
         use zigzag::document::Align;
         let mut committed = false;
         let mut more = false;
@@ -654,42 +696,12 @@ impl Studio {
             // in the spec: only the panel has it.)
             if let Some(link) = link.as_deref_mut().filter(|l| fm.rare(l.is_some())) {
                 fm.row(tr("Link Letters"), |ui, lid| {
-                    let was = *link;
-                    let mode = |l: Option<(f64, Join)>| match l {
-                        None => tr("Off"),
-                        Some((_, Join::Jump)) => tr("Jump"),
-                        Some((_, Join::Run)) => tr("Run"),
-                    };
-                    let mut pick = was;
-                    let gap = was.map_or(zigzag::params::DEFAULT_LINK.0, |l| l.0);
-                    egui::ComboBox::from_id_salt("link-letters")
-                        .selected_text(crate::theme::value_text(ui, mode(was)))
-                        // (Room left beside it for the limit.)
-                        .width((ui.available_width() - 64.0).clamp(40.0, ui.spacing().combo_width))
-                        .truncate()
-                        .show_value(ui, |ui| {
-                            ui.selectable_value(&mut pick, None, tr("Off")).on_hover_text(tr(
-                                "Each letter is left to the planner: cut, unless a hidden way is found",
-                            ));
-                            ui.selectable_value(&mut pick, Some((gap, Join::Jump)), tr("Jump")).on_hover_text(tr(
-                                "Letters up to this far apart are joined by a jump from the nearest points; farther ones are cut",
-                            ));
-                            ui.selectable_value(&mut pick, Some((gap, Join::Run)), tr("Run")).on_hover_text(tr(
-                                "Letters up to this far apart are joined by a run sewn straight across from the nearest points; farther ones are cut",
-                            ));
-                        })
-                        .response
-                        .labelled_by(lid);
-                    if let Some((mut mm, j)) = pick {
-                        // (The agent sets 0 to 100 mm; number_of leaves what is there
-                        // unclamped, or showing the row would rewrite it.)
-                        let mm_unit = crate::theme::unit(ui, " mm");
-                        crate::theme::number_of(ui, &mut mm, false, mm_unit, |d| {
-                            d.range(0.0..=100.0).speed(0.1)
-                        });
-                        pick = Some((mm, j));
-                    }
-                    *link = pick;
+                    let tips = [
+                        tr("Each letter is left to the planner: cut, unless a hidden way is found"),
+                        tr("Letters up to this far apart are joined by a jump from the nearest points; farther ones are cut"),
+                        tr("Letters up to this far apart are joined by a run sewn straight across from the nearest points; farther ones are cut"),
+                    ];
+                    *link = link_menu(ui, "link-letters", lid, *link, Some(tips)).0;
                 });
             }
             // Kerning, as VectorCraft's: of the pair of letters the caret's

@@ -279,8 +279,7 @@ impl Settings {
             None => {}
             Some(None) => s.push_str(" textlink=off"),
             Some(Some((mm, how))) => {
-                let c = if how == crate::params::Join::Run { 'r' } else { 'j' };
-                s.push_str(&format!(" textlink={}{c}", crate::params::fmt_num(mm)));
+                s.push_str(&format!(" textlink={}{}", crate::params::fmt_num(mm), how.code()));
             }
         }
         if let Some(id) = self.chats.as_deref().filter(|v| is_chats_id(v)) {

@@ -797,38 +797,12 @@ impl Studio {
     /// The Document panel's New Links row: the letter link a text
     /// added from now on starts with, set like a text's own Link Letters.
     pub(crate) fn new_text_link_row(&mut self, fm: &mut Form) {
-        use zigzag::params::{DEFAULT_LINK, Join};
         // (One line: the Document form's cells wrap, and the limit fell
         // under the menu.)
         fm.row(tr("New Links"), |ui, lid| ui.horizontal(|ui| {
             let was = self.doc.settings.new_text_link();
-            let mode = |l: Option<(f64, Join)>| match l {
-                None => tr("Off"),
-                Some((_, Join::Jump)) => tr("Jump"),
-                Some((_, Join::Run)) => tr("Run"),
-            };
-            let mut pick = was;
-            let gap = was.map_or(DEFAULT_LINK.0, |l| l.0);
-            egui::ComboBox::from_id_salt("new-text-link")
-                .selected_text(crate::theme::value_text(ui, mode(was)))
-                // (Room left beside it for the limit.)
-                .width((ui.available_width() - 64.0).clamp(40.0, ui.spacing().combo_width))
-                .truncate()
-                .show_value(ui, |ui| {
-                    ui.selectable_value(&mut pick, None, tr("Off"));
-                    ui.selectable_value(&mut pick, Some((gap, Join::Jump)), tr("Jump"));
-                    ui.selectable_value(&mut pick, Some((gap, Join::Run)), tr("Run"));
-                })
-                .response
-                .labelled_by(lid)
-                .on_hover_text(tr("How the letters of a text you add from now on are linked: Off, or joined by a Jump or a Run when they are no farther apart than the limit, cut past it. Texts already in the design keep theirs (see Link Letters in the Text panel). Saved with the design."));
-            if let Some((mut mm, j)) = pick {
-                // (The agent sets 0 to 100 mm; number_of leaves what is there
-                // unclamped, or showing the row would rewrite it.)
-                let mm_unit = crate::theme::unit(ui, " mm");
-                crate::theme::number_of(ui, &mut mm, false, mm_unit, |d| d.range(0.0..=100.0).speed(0.1));
-                pick = Some((mm, j));
-            }
+            let (pick, menu) = crate::lettering::link_menu(ui, "new-text-link", lid, was, None);
+            menu.on_hover_text(tr("How the letters of a text you add from now on are linked: Off, or joined by a Jump or a Run when they are no farther apart than the limit, cut past it. Texts already in the design keep theirs (see Link Letters in the Text panel). Saved with the design."));
             if pick != was {
                 self.doc.settings.text_link = Some(pick);
             }

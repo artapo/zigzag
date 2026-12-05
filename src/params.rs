@@ -251,6 +251,14 @@ impl Join {
             Join::Run => "run",
         }
     }
+
+    /// Its letter after a text link's distance (`link=3j`).
+    pub fn code(self) -> char {
+        match self {
+            Join::Jump => 'j',
+            Join::Run => 'r',
+        }
+    }
 }
 
 /// The most an underlay may be set back from the edge, mm.
@@ -974,10 +982,9 @@ impl Params {
             }
             "link" => {
                 // (Split off the last char, not the last byte: an id may be anything.)
-                self.link = v
-                    .strip_suffix('j')
-                    .map(|m| (m, Join::Jump))
-                    .or_else(|| v.strip_suffix('r').map(|m| (m, Join::Run)))
+                self.link = [Join::Jump, Join::Run]
+                    .into_iter()
+                    .find_map(|how| v.strip_suffix(how.code()).map(|m| (m, how)))
                     .and_then(|(m, how)| {
                         let mm = m.parse::<f64>().ok().filter(|m| m.is_finite() && *m >= 0.0)?;
                         Some((mm, how))
@@ -1027,8 +1034,7 @@ impl Params {
             t.push(format!("letters={}", words.join("+")));
         }
         if let Some((mm, how)) = self.link {
-            let c = if how == Join::Run { 'r' } else { 'j' };
-            t.push(format!("link={}{c}", fmt_num(mm)));
+            t.push(format!("link={}{}", fmt_num(mm), how.code()));
         }
         if self.stop == Some(true) {
             t.push("stop".into());

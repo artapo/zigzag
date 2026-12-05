@@ -198,6 +198,12 @@ pub fn ink_is_dark(background: [u8; 3]) -> bool {
     0.2126 * lin(background[0]) + 0.7152 * lin(background[1]) + 0.0722 * lin(background[2]) > 0.4
 }
 
+/// The scissors mark on a unit square (y down), for the picture and the studio alike:
+/// its blades (ring end, tip), and its rings' centres, of radius [`SCISSORS_RING`].
+pub const SCISSORS_BLADES: [[(f64, f64); 2]; 2] = [[(0.3, 0.62), (0.82, 0.08)], [(0.7, 0.62), (0.18, 0.08)]];
+pub const SCISSORS_RINGS: [(f64, f64); 2] = [(0.22, 0.8), (0.78, 0.8)];
+pub const SCISSORS_RING: f64 = 1.0 / 6.0;
+
 /// The move from `a` to `b` between two runs. A cut: today's dashed gray
 /// line, and scissors where the thread is cut (at `a`). A jump: the thread
 /// itself, a solid line in its color, from a red dot to a green one. `k`
@@ -208,45 +214,45 @@ fn write_move(s: &mut String, a: P, b: P, cut: bool, color: &str, opt: &PreviewO
     if cut {
         let _ = write!(
             s,
-            r##"<line x1="{x0:.2}" y1="{y0:.2}" x2="{x1:.2}" y2="{y1:.2}" stroke="#888" stroke-width="0.08" stroke-dasharray="0.4 0.4"/>"##
+            r##"<line x1="{x0:.3}" y1="{y0:.3}" x2="{x1:.3}" y2="{y1:.3}" stroke="#888" stroke-width="0.08" stroke-dasharray="0.4 0.4"/>"##
         );
         // The Sequence panel's scissors, `u` mm a side, centered on `a`.
         let u = 4.0 * k;
         let p = |x: f64, y: f64| (x0 + (x - 0.5) * u, y0 + (y - 0.5) * u);
         let _ = write!(
             s,
-            r#"<g fill="none" stroke="{ink}" stroke-width="{:.2}" stroke-linecap="round">"#,
+            r#"<g fill="none" stroke="{ink}" stroke-width="{:.3}" stroke-linecap="round">"#,
             0.1 * u
         );
-        for (f, t) in [((0.3, 0.62), (0.82, 0.08)), ((0.7, 0.62), (0.18, 0.08))] {
+        for [f, t] in SCISSORS_BLADES {
             let (f, t) = (p(f.0, f.1), p(t.0, t.1));
             let _ = write!(
                 s,
-                r#"<line x1="{:.2}" y1="{:.2}" x2="{:.2}" y2="{:.2}"/>"#,
+                r#"<line x1="{:.3}" y1="{:.3}" x2="{:.3}" y2="{:.3}"/>"#,
                 f.0, f.1, t.0, t.1
             );
         }
-        for cx in [0.22, 0.78] {
-            let c = p(cx, 0.8);
+        for (cx, cy) in SCISSORS_RINGS {
+            let c = p(cx, cy);
             let _ = write!(
                 s,
-                r#"<circle cx="{:.2}" cy="{:.2}" r="{:.2}"/>"#,
+                r#"<circle cx="{:.3}" cy="{:.3}" r="{:.3}"/>"#,
                 c.0,
                 c.1,
-                u / 6.0
+                u * SCISSORS_RING
             );
         }
         s.push_str("</g>");
     } else {
         let _ = write!(
             s,
-            r#"<line x1="{x0:.2}" y1="{y0:.2}" x2="{x1:.2}" y2="{y1:.2}" stroke="{color}" stroke-width="{:.2}" stroke-linecap="round"/>"#,
+            r#"<line x1="{x0:.3}" y1="{y0:.3}" x2="{x1:.3}" y2="{y1:.3}" stroke="{color}" stroke-width="{:.3}" stroke-linecap="round"/>"#,
             0.15 * k
         );
         for ((x, y), c) in [((x0, y0), "#dc2828"), ((x1, y1), "#28b446")] {
             let _ = write!(
                 s,
-                r#"<circle cx="{x:.2}" cy="{y:.2}" r="{:.2}" fill="{c}" stroke="{ink}" stroke-width="{:.2}"/>"#,
+                r#"<circle cx="{x:.3}" cy="{y:.3}" r="{:.3}" fill="{c}" stroke="{ink}" stroke-width="{:.3}"/>"#,
                 0.45 * k,
                 0.08 * k
             );
