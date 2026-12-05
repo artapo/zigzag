@@ -4666,6 +4666,9 @@ fn decide_ways(name: &str, alone: &[Shape], t: usize, opt: &PlanOptions, cache: 
             // forces would be in both, and never seen to cost one.)
             let off = PlanOptions { cut_exits: CutExits::Off, cut_exits_for: Vec::new(), ..opt.clone() };
             let plain = plan_hidden(name, alone, &off, cache);
+            // (Where that has links refused or is entered by a cut, [`plan_cached_ways`] tries
+            // other ways with the cut exits off too, and may find fewer cuts than it.)
+            let off_tries = !cache.refused_links.is_empty() || cache.entry_cut;
             let was = costs.of(&plain);
             // (The letters beside those that weren't decided: their costs may change.)
             let beside = |g: usize| missing.iter().any(|&m| near[m].contains(&g));
@@ -4683,6 +4686,7 @@ fn decide_ways(name: &str, alone: &[Shape], t: usize, opt: &PlanOptions, cache: 
                         && design.trim_count() <= plain.trim_count()
                         && trims_and_jumps(&design) <= trims_and_jumps(&plain)
                         && travel_after_cuts(&design) <= travel_after_cuts(&plain)
+                        && (!off_tries || design.trim_count() <= plan_cached_ways(name, alone, &off, cache).0.trim_count())
                     {
                         kept = Some((Some(design), ways));
                     }
@@ -4862,7 +4866,7 @@ fn plan_cached_ways(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut
     }
     let any_refused = !refused.is_empty();
     // (Each with what it was planned with, and what that was settled from.)
-    let (chosen, chosen_by, chosen_opt) = if refused.is_empty() { (plain, plain_by, opt.clone()) } else {
+    let (chosen, chosen_by, chosen_opt) = if refused.is_empty() { (plain.clone(), plain_by, opt.clone()) } else {
         // A link the text's limit asks for that its letter can't leave for ends
         // where the letter ends and is cut from there: worse than the cut the letter
         // makes at a smaller limit (leaving at the end of a column nearest the next).
@@ -4875,19 +4879,26 @@ fn plan_cached_ways(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut
         let no_worse = (cut.trim_count(), trims_and_jumps(&cut)) <= (plain.trim_count(), trims_and_jumps(&plain))
             && travel_after_cuts(&cut) < travel_after_cuts(&plain)
             && !now.keys().any(|k| costs_more(&now, &was, k));
-        let (chosen, chosen_by, chosen_opt) = if no_worse { (cut, cut_by, o) } else { (plain, plain_by, opt.clone()) };
+        let (chosen, chosen_by, chosen_opt) = if no_worse { (cut, cut_by, o) } else { (plain.clone(), plain_by, opt.clone()) };
         // Or the letters left from any column their exit is on, split to end at it: kept
         // where the cuts, jumps, travel and every letter come out no worse than that.
         let any = PlanOptions { any_column: true, ..opt.clone() };
         let other = plan_hidden(name, shapes, &any, cache);
         cache.refused_links.clear();
         let (other, other_by) = settled(other, &any, cache);
-        let (was, now) = (costs.of(&chosen), costs.of(&other));
+        let now = costs.of(&other);
         // (A cut fewer is worth a few more crowded needle points: [`CROWD_SLACK`] for each.)
         let slack = CROWD_SLACK * (1 + chosen.trim_count().saturating_sub(other.trim_count()));
-        let no_worse = (other.trim_count(), trims_and_jumps(&other)) <= (chosen.trim_count(), trims_and_jumps(&chosen))
-            && travel_after_cuts(&other) <= travel_after_cuts(&chosen)
-            && !now.keys().any(|k| costs_more_by(&now, &was, k, slack));
+        let than = |b: &Design| {
+            let was = costs.of(b);
+            (other.trim_count(), trims_and_jumps(&other)) <= (b.trim_count(), trims_and_jumps(b))
+                && travel_after_cuts(&other) <= travel_after_cuts(b)
+                && !now.keys().any(|k| costs_more_by(&now, &was, k, slack))
+        };
+        // (Or than the plain plan, with fewer cuts: the way above has no more cuts than that,
+        // and what it's better at mustn't cost the cuts this saves. With the cut exits off
+        // it's seldom kept, and this is.)
+        let no_worse = than(&chosen) || (other.trim_count() < chosen.trim_count() && than(&plain));
         if no_worse { (other, other_by, any) } else { (chosen, chosen_by, chosen_opt) }
     };
     // Or the first letter of an object entered by a cut begun with any column, not the nearest
@@ -4901,9 +4912,11 @@ fn plan_cached_ways(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut
     let other = plan_hidden(name, shapes, &free, cache);
     cache.refused_links.clear();
     let (other, other_by) = settled(other, &free, cache);
-    let (was, now) = (costs.of(&chosen), costs.of(&other));
+    let now = costs.of(&other);
     let slack = CROWD_SLACK * (1 + chosen.trim_count().saturating_sub(other.trim_count()));
-    if other.trim_count() < chosen.trim_count() && !now.keys().any(|k| costs_more_by(&now, &was, k, slack)) {
+    // (Or than the plain plan, as above.)
+    let than = |b: &Design| !now.keys().any(|k| costs_more_by(&now, &costs.of(b), k, slack));
+    if other.trim_count() < chosen.trim_count() && (than(&chosen) || than(&plain)) {
         (other, other_by)
     } else {
         (chosen, chosen_by)

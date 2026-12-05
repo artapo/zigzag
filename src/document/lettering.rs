@@ -2179,6 +2179,24 @@ mod tests {
     }
 
     #[test]
+    fn a_linked_text_has_no_more_cuts_than_with_cut_exits_off() {
+        // (Where a way with as many cuts was kept for its travel or a letter, a way with
+        // fewer, kept with the cut exits off, was measured against that and lost.)
+        for (font, text) in [("Oswald", "XMany happy returns"), ("Fredoka", "Manyo happy returns")] {
+            let mut d = Document::empty();
+            let spec = |t: &str, size: f64| TextSpec { text: t.into(), font: font.into(), size_mm: size, kind: Kind::Satin, ..TextSpec::default() };
+            d.add_lettering(&spec("Before", 8.0), (0.0, -60.0)).unwrap();
+            let i = d.add_lettering(&spec(text, 15.0), (0.0, 0.0)).unwrap();
+            d.add_lettering(&spec("Next", 8.0), (0.0, 60.0)).unwrap();
+            d.shapes[i].params.link = Some((3.0, crate::params::Join::Jump));
+            let off = crate::design::PlanOptions { cut_exits: crate::design::CutExits::Off, ..d.plan_options() };
+            let off = crate::design::plan(&d.name, &d.shapes, &off).trim_count();
+            let on = d.plan().trim_count();
+            assert!(on <= off, "{font} {text}: {on} cuts, {off} with cut exits off");
+        }
+    }
+
+    #[test]
     fn a_linked_text_joined_to_the_next_object_leaves_from_its_last_letter() {
         use crate::params::Join;
         let mut d = Document::empty();
