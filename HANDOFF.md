@@ -74,7 +74,7 @@ As mudanças:
 | # | Pedido | Estado |
 |---|---|---|
 | 1 | Run/Jump marcado à mão numa letra voltou a cortar; 2 testes do studio falham no macOS | **feito** (`ad20c30`) |
-| 2 | Designs com `join` ou início/fim manual mudam, e alguns ganham trims (79→80, 77→79) | **falta** |
+| 2 | Designs com `join` ou início/fim manual mudam, e alguns ganham trims (79→80, 77→79) | **feito** (2026-12-05, só neste branch) |
 | 3 | Editar o texto ligado é lento (~1 s por tecla; 10 s em fonte serifada) | **feito** (`7de9719`) |
 | 4 | Dividir em 3 PRs: (a) marcas de tesoura e pontos vermelhos/verdes; (b) pontos de saída e joins pelo ponto mais próximo; (c) letras ligadas | **falta** (decidido: no fim) |
 | 5 | Link Letters no painel Text, sem botão na barra | **feito** (`ad20c30`) |
@@ -113,11 +113,22 @@ As mudanças:
 
 Testes depois dos pontos 1, 3 e 5: `--lib` 635 passaram; `--features gui --bin zigzag-studio link`, 25 passaram.
 
-### Ponto 2: decisão tomada e pistas
+### Ponto 2: feito em 2026-12-05
+
+**Reprodução** em `tests/zz_join_repro.rs` (temporário, não vai para o PR): 14 designs pequenos com `join`, início ou fim, comparados entre o upstream/main e este branch.
+- Só um piorava: `run_islands`, um fill em duas partes com `join=run` e outro fill a 5 mm. Eram 1 corte no main e 2 aqui. É o caso do Simpsoka.
+- Início e fim manuais sem `join` mudam pontos, mas não o número de cortes.
+
+**Correção** (`plan_hidden` em design.rs): quando algum `join` foi ligado pelos pontos mais próximos, o plano é feito de novo sem eles (`plan_shown(.., nearest: false)`, que é o caminho do main). A versão nova só fica com cortes ≤ aos dessa outra. `cut_exits`, `refused_links` e `entry_cut` do cache voltam para os da versão escolhida.
+- Teste: `a_join_from_a_fill_of_two_parts_costs_no_more_cuts_than_before_nearest_points` (document/mod.rs). Falha sem a correção (2, 2) e passa com ela (1, 2).
+- `run_islands` agora sai idêntico ao main: mesmos pontos e mesmo corte de 6,6 mm.
+- `--lib`: 636 passaram (com `ZIGZAG_FONT_DIR`; sem ele, uns 20 testes de letras falham). `--bin zigzag-studio link`: 22 passaram e 3 de `link::tests` falharam (download de link, exige https no profile trial, arquivo fora do PR).
+- **Custo:** um design com `join` ligado pelos pontos mais próximos é planejado duas vezes. Não foi medido.
+- **Não confirmado:** os 27 designs do Simpsoka não estão aqui. Vale pedir o arquivo reduzido que ele ofereceu, ou que ele rode a conversão de novo.
 
 **Decisão: "nunca pior que o main".** O `join` e o início/fim continuam usando os pontos mais próximos. Planeja-se dos dois jeitos e a versão nova só fica quando tem a mesma quantidade de trims ou menos que o caminho do main.
 
-Pistas da leitura do código (nada disso foi rodado):
+Pistas da leitura do código, de antes da correção:
 - O bloco `link_start` / `link_end` ([design.rs](src/design.rs), por volta da linha 5171 antes das mudanças) define saída e entrada para **todo** `join` entre objetos, mesmo sem texto ligado.
 - Esses valores alimentam `start_at` / `end_at` (`.or(link_start[k])`). Com isso o objeto entra nos caminhos de "início/fim manual":
   - `by_nearest` é pulado;
@@ -159,7 +170,7 @@ O teste `new_interface_text_is_translatable` falhou depois do ponto 5. Confirmar
 
 ## Ordem sugerida a partir daqui
 
-1. PR #71, ponto 2, com teste que reproduza o caso do Simpsoka (fill com `join=run` seguido de outro fill a ~5 mm).
+1. ~~PR #71, ponto 2~~ (feito em 2026-12-05).
 2. Revisão do PR #71 inteiro.
 3. Dividir o #71 em (a), (b) e (c).
 4. Atualizar os po.
