@@ -137,6 +137,38 @@ Pistas da leitura do código, de antes da correção:
 - Não foi achado por que o próprio join é cortado (5,4 mm). Para descobrir, rode com `ZIGZAG_TRIMS=1`; o Simpsoka ofereceu um arquivo reduzido.
 - O texto de ajuda do join em dock.rs e a descrição em tools.rs mudaram para "from the nearest points".
 
+### Revisão do PR #71 inteiro (2026-12-05)
+
+Três revisores leram o PR por partes, (b), (c) e o resto, sem rodar nada. Os achados graves foram conferidos no código. Corrigidos neste branch:
+
+| # | Achado | Correção | Teste |
+|---|---|---|---|
+| 1 | Editar um texto ligado podia sair pior que cut exits Off: a referência `off` de `decide_ways` herdava os `cut_links` adivinhados pela posição no `cache.last` | `off` montado só de `opt` | `zz_hunt_edits`: 10 → 3 edições piores que Off (ver "Falta") |
+| 2 | Join com rota desenhada (`via`) ia para os pontos mais próximos | `b.params.via` entra na lista de casos pulados | `a_run_to_an_object_with_a_way_drawn_to_it_...` |
+| 3 | Join de/para texto ligado medido no texto inteiro | medido na última letra (texto antes) ou na primeira (texto depois); `letters_link` reaproveitado em 3 lugares | `a_linked_text_joined_to_the_next_object_leaves_from_its_last_letter` (falha sem a correção) |
+| 4 | `plan_hidden` comparava só cortes | compara (cortes, cortes+saltos) | — |
+| 5 | Vizinhas de um corte por índice ±1 (um espaço quebrava) | `cut_exits` guarda a letra de entrada; `letter_keys` usa as letras com partes antes e depois e devolve esses intervalos | — (não reproduzido) |
+| 6 | O agente podia marcar `letter` fora do texto | `check_letters` em add_text/edit_text, num rascunho do documento, **antes** de mudar algo (erro de ferramenta não desfaz nada; só pânico desfaz) | em `add_text_leaves_letters_unlinked_...` |
+| 7 | `st=1` (0,9999 gravado com 3 casas) caía no anel 0 | fração ≤ 0,999 (fora do principal ≥ 0,001); exatamente 1 lido como 0 | `a_start_or_end_on_the_main_outline_just_short_of_its_end_...` |
+| 8 | Dica de New Links citava o painel Stitch | "Text panel" (a string muda nos po) | — |
+| 9 | Comentário `ponytail:` acima de `keep_cuts_no_worse` desatualizado | reescrito como `shortcut:` | — |
+| 10 | Testes de edição só digitavam no fim | digitar na frente e apagar no meio; todos comparam com cut exits Off | 2 testes novos |
+
+Resultados: `--lib` 641 passaram. Studio: 806 passaram e 25 falharam, todos do tipo conhecido (agente/IA, review, language/po, `link::tests`). Nenhum é de letras ou joins.
+
+**Falta (achado durante a verificação):**
+- `tests/zz_hunt_edits.rs` testa 5 fontes × 5 textos × 4 edições. Ainda há 3 edições piores que cut exits Off, todas presentes antes das correções:
+  - Oswald "Hello world" com "X" na frente: 11 contra 10;
+  - Fredoka "Many happy returns", duas edições: 12 e 13 contra 11.
+- **O plano do zero também passa do Off em 4 casos** (já era assim antes): Oswald "Many happy returns" 12/11, Georgia "Happy Birthday" 17/16, Fredoka 13/11 e 14/11. A promessa "nunca pior que Off" não vale nem para o plano do zero. Investigar `plan_cached_ways`/`keep_cuts_no_worse` antes de responder ao Simpsoka.
+- Efeito do achado 1: algumas edições que, por sorte do histórico, saíam melhores que o plano do zero (10 contra 12) agora saem iguais a ele.
+- "Bom ter" da revisão, não feitos:
+  - sair cedo do `plan_hidden` com 0 cortes;
+  - `decide_ways` roda à toa em texto multicolor ou com parada;
+  - duplicações (linha Link Letters / New Links, coordenadas da tesoura, `'r'/'j'`, passo Near→Ends→Off);
+  - `{:.2}` → `{:.3}` em `write_move`;
+  - índices de `letters` não se deslocam quando o texto é editado (já existia antes).
+
 ### Ponto 4: mapa da divisão
 
 - **(a) Marcas, sai limpo (não toca design.rs):**
@@ -159,7 +191,7 @@ Pistas da leitura do código, de antes da correção:
 
 ### Arquivos po (no fim, antes de abrir os PRs)
 
-Não foram regenerados. Saem três strings do botão: "Letter Links" e as duas dicas.
+Não foram regenerados. Saem três strings do botão: "Letter Links" e as duas dicas. A dica de New Links mudou ("Stitch panel" → "Text panel").
 
 O procedimento no Windows:
 1. Regenerar para o upstream e para o branch, cada um num worktree LF (`core.autocrlf=false`).
@@ -171,11 +203,12 @@ O teste `new_interface_text_is_translatable` falhou depois do ponto 5. Confirmar
 ## Ordem sugerida a partir daqui
 
 1. ~~PR #71, ponto 2~~ (feito em 2026-12-05).
-2. Revisão do PR #71 inteiro.
-3. Dividir o #71 em (a), (b) e (c).
-4. Atualizar os po.
-5. PR #70: reduzir o resto do tempo e reescrever o texto do PR.
-6. Responder aos comentários do Simpsoka nos dois PRs.
+2. ~~Revisão do PR #71 inteiro~~ (feita e corrigida em 2026-12-05; ver "Falta" acima).
+3. Investigar por que o plano do zero de um texto ligado passa do cut exits Off (e as 3 edições).
+4. Dividir o #71 em (a), (b) e (c).
+5. Atualizar os po.
+6. PR #70: reduzir o resto do tempo e reescrever o texto do PR.
+7. Responder aos comentários do Simpsoka nos dois PRs.
 
 ## Cuidados com a máquina (valem em qualquer uma)
 
