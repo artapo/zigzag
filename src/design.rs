@@ -684,6 +684,17 @@ pub enum CutExits {
     Near,
 }
 
+impl CutExits {
+    /// The way tried next where this one makes a letter worse: Near, then Ends, then Off.
+    fn below(self) -> Option<CutExits> {
+        match self {
+            CutExits::Near => Some(CutExits::Ends),
+            CutExits::Ends => Some(CutExits::Off),
+            CutExits::Off => None,
+        }
+    }
+}
+
 impl Default for PlanOptions {
     fn default() -> Self {
         PlanOptions {
@@ -4557,13 +4568,23 @@ fn plan_decided(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut Pla
     use std::hash::{Hash, Hasher};
     let order = sew_order(shapes, opt);
     let sewn = |j: usize| shapes[j].params.kind != Some(Kind::Skip) && !shapes[j].params.hidden();
+    // (A text sewn in several threads or with stops isn't linked by [`plan_shown`]: its
+    // `ShapeRuns` has `colors` or `stops`.)
+    let in_one_go = |s: &Shape| {
+        s.stitches.is_some()
+            || match (s.params.kind, &s.geometry) {
+                (Some(Kind::Satin), _) => s.params.colors.as_ref().is_none_or(|c| c.len() < 2),
+                (Some(Kind::Tartan | Kind::Applique), Geometry::Fill { .. }) => false,
+                _ => true,
+            }
+    };
     let mut decided = opt.clone();
     // (The design the ways were chosen on, where that's all of it.)
     let mut whole: Option<Design> = None;
     for (si, marks) in &opt.letters {
         let si = *si;
         let Some(pos) = order.iter().position(|&j| j == si) else { continue };
-        if !sewn(si) || !letters_link(&shapes[si], marks) {
+        if !sewn(si) || !letters_link(&shapes[si], marks) || !in_one_go(&shapes[si]) {
             continue;
         }
         let mut near: Vec<usize> = order[..pos].iter().rev().copied().find(|&j| sewn(j)).into_iter().collect();
@@ -4673,8 +4694,8 @@ fn decide_ways(name: &str, alone: &[Shape], t: usize, opt: &PlanOptions, cache: 
                         continue;
                     }
                     let now = ways.cut_exits_for.iter().rev().find(|c| c.0 == g).map_or(ways.cut_exits, |c| c.1);
-                    if now != CutExits::Off {
-                        ways.cut_exits_for.push((g, if now == CutExits::Near { CutExits::Ends } else { CutExits::Off }));
+                    if let Some(below) = now.below() {
+                        ways.cut_exits_for.push((g, below));
                         changed = true;
                     }
                 }
@@ -5131,8 +5152,8 @@ fn keep_cuts_no_worse(
                     continue;
                 }
                 let now = o.cut_exits_for.iter().rev().find(|c| (c.0, c.1) == (si, g)).map_or(o.cut_exits, |c| c.2);
-                if now != CutExits::Off {
-                    o.cut_exits_for.push((si, g, if now == CutExits::Near { CutExits::Ends } else { CutExits::Off }));
+                if let Some(below) = now.below() {
+                    o.cut_exits_for.push((si, g, below));
                     changed = true;
                 }
             }
@@ -5190,7 +5211,8 @@ fn plan_hidden(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut Plan
     // before there were nearest points): the exit can split a fill, or move where its
     // parts are sewn.
     let (near, linked) = plan_shown(name, shapes, opt, cache, true);
-    if !linked {
+    // (No cut or jump at all can't be beaten.)
+    if !linked || trims_and_jumps(&near) == 0 {
         return near;
     }
     let said = (
@@ -11429,6 +11451,20 @@ mod tests {
         let jump = runs[0].pts.last().unwrap().dist(runs[1].pts[0]);
         assert!(jump <= 20.0 + 2.0 * LINK_TOLERANCE, "{jump}");
         assert_eq!(crate::checks::exposed_travel(&d), []);
+    }
+
+    #[test]
+    fn a_text_in_several_threads_has_no_ways_decided() {
+        use crate::params::Join;
+        let mut s = squares_text(&[0.0, 120.0, 280.0], Some((3.0, Join::Jump)));
+        s.params.kind = Some(Kind::Tartan);
+        let opt = PlanOptions {
+            letters: vec![(0, vec![glyph(-5.0, 110.0, None), glyph(110.0, 250.0, None), glyph(250.0, 400.0, None)])],
+            ..PlanOptions::default()
+        };
+        let mut cache = PlanCache::default();
+        plan_cached("p", &[s], &opt, &mut cache);
+        assert!(cache.ways.is_empty());
     }
 
     #[test]
