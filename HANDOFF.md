@@ -172,7 +172,7 @@ Resultados: `--lib` 641 passaram. Studio: 806 passaram e 25 falharam, todos do t
   | editar o vizinho | 333 → 586 | 538 → 1.203 |
 
   **Tentado e desfeito (2026-12-05): conferir contra Off só quando a edição piora.** Duas medidas de "piorou" foram testadas: mais cortes que o plano anterior do texto, e mais cortes acima do plano Off simples que antes. As duas passam no `--lib` e no `zz_hunt_edits` sem mudança, mas no bench o Oswald, depois do segundo "mover o texto" (32 cortes), fica em 32 ao digitar, contra 29 com a conferência sempre feita. O Georgia quase não ganhou tempo (digitar ainda ~2,7 s), porque digitar costuma acrescentar um corte. Comparar com o próprio histórico não vê esse desvio. Ficou a conferência sempre feita.
-- **Resultado varia entre execuções:** em `decide_ways`, `decided` vem de `cache.ways.values()` (`HashMap`, ordem aleatória por processo) e a semente é o primeiro `same` que bater. Duas execuções iguais deram 29 e 32 no mesmo passo. Ordenar (ou desempatar) a escolha da semente deixaria o resultado determinístico.
+- **Resultado varia entre execuções:** em `decide_ways`, `decided` vem de `cache.ways.values()` (`HashMap`, ordem aleatória por processo) e a semente é o primeiro `same` que bater. Duas execuções iguais deram 29 e 32 no mesmo passo. **Corrigido:** as decisões são lidas em ordem de chave; teste `the_same_edits_of_a_linked_text_plan_the_same_every_time` (falhava em 5 de 7 execuções, ~22 s). Bench duas vezes com cortes idênticos (Oswald digitando: 29); `zz_hunt_edits` sem mudança; `--lib` 645.
 - **Não resolvido:** quando todas as letras do texto editado já foram decididas antes (caminho `missing.is_empty()`), `decide_ways` reaproveita as ways sem conferir contra Off.
 
 ### Ponto 4: mapa da divisão
