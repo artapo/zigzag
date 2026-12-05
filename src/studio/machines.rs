@@ -4,7 +4,7 @@
 //! documents start with.
 
 use crate::app::{HOOPS, Studio, standard_hoop};
-use crate::theme::{Form, ShowValue};
+use crate::theme::Form;
 use eframe::egui;
 use std::path::PathBuf;
 use zigzag::document::{DEFAULT_MIN_STITCH_MM, Document, Settings};
