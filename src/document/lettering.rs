@@ -1244,8 +1244,37 @@ impl Document {
     }
 
     /// [`Self::set_lettering`], put where `placed` says (its transform, less
-    /// its glyph scale) instead of where it is.
+    /// its glyph scale) instead of where it is. What's said after particular
+    /// letters (`letters`, by glyph) stays with the letters where the text changes.
     fn set_lettering_placed(
+        &mut self,
+        index: usize,
+        spec: &TextSpec,
+        placed: Option<Affine>,
+    ) -> Result<()> {
+        let old = self
+            .shapes
+            .get(index)
+            .filter(|s| s.params.letters.as_ref().is_some_and(|l| !l.is_empty()))
+            .and_then(|_| self.lettering(index))
+            .filter(|o| o.text != spec.text)
+            .map(|o| (glyph_texts(&o.text, &self.glyph_boxes(index)), self.shapes[index].uid));
+        self.put_lettering(index, spec, placed)?;
+        let Some((old, uid)) = old else { return Ok(()) };
+        let Some(i) = self.shapes.iter().position(|s| s.uid == uid) else { return Ok(()) };
+        let new = glyph_texts(&spec.text, &self.glyph_boxes(i));
+        // (Nothing laid out to match them by: they're left as they were.)
+        if old.is_empty() || new.is_empty() {
+            return Ok(());
+        }
+        let kept = glyphs_kept(&old, &new);
+        let p = &mut self.shapes[i].params;
+        let said: Vec<_> = p.letters.take().unwrap_or_default().into_iter().filter_map(|(k, how)| Some((kept.get(k).copied().flatten()?, how))).collect();
+        p.letters = (!said.is_empty()).then_some(said);
+        Ok(())
+    }
+
+    fn put_lettering(
         &mut self,
         index: usize,
         spec: &TextSpec,
@@ -1338,6 +1367,30 @@ impl Document {
         s.paint = spec.color;
         Ok(())
     }
+}
+
+/// Each glyph of `text` as the characters it shows (a ligature's two, say).
+fn glyph_texts(text: &str, boxes: &[super::GlyphBox]) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
+    boxes.iter().map(|b| chars.get(b.chars.clone()).map_or_else(String::new, |c| c.iter().collect())).collect()
+}
+
+/// Where each glyph of a text went when it was edited from `old` to `new` (glyphs as
+/// [`glyph_texts`] has them): those it starts and ends with as before are the same
+/// letters; those between are gone.
+// shortcut: matched by the common start and end only, so edits in two places at once
+// (or a ligature made or broken beside the edit) drop the marks between them; diff the
+// glyphs properly if that comes up.
+fn glyphs_kept(old: &[String], new: &[String]) -> Vec<Option<usize>> {
+    let head = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    let tail = old[head..].iter().rev().zip(new[head..].iter().rev()).take_while(|(a, b)| a == b).count();
+    (0..old.len())
+        .map(|k| match k {
+            k if k < head => Some(k),
+            k if k >= old.len() - tail => Some(k + new.len() - old.len()),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The start tag `<name ...>` and its qualified tag name at the start of
@@ -2815,6 +2868,19 @@ mod tests {
                 (a, b) => panic!("expected stroke geometry, got {a:?} vs {b:?}"),
             }
         }
+    }
+
+    #[test]
+    fn what_is_said_after_a_letter_stays_with_it_when_the_text_changes() {
+        use crate::params::Link;
+        let mut d = Document::empty();
+        let spec = TextSpec { text: "Elisa".into(), font: "Oswald".into(), ..TextSpec::default() };
+        let i = d.add_lettering(&spec, (0.0, 0.0)).unwrap();
+        d.shapes[i].params.letters = Some(vec![(3, Link::Trim)]);
+        d.set_lettering(i, &TextSpec { text: "XElisa".into(), ..spec.clone() }).unwrap();
+        assert_eq!(d.shapes[i].params.letters, Some(vec![(4, Link::Trim)]), "still after the s");
+        d.set_lettering(i, &TextSpec { text: "XElia".into(), ..spec }).unwrap();
+        assert_eq!(d.shapes[i].params.letters, None, "the s is gone, and its cut");
     }
 
     #[test]
