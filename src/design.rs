@@ -4642,7 +4642,11 @@ fn plan_decided(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut Pla
 fn decide_ways(name: &str, alone: &[Shape], t: usize, opt: &PlanOptions, cache: &mut PlanCache) -> (Option<Design>, TextWays) {
     let marks = &opt.letters[0].1;
     let (same, keys, near) = letter_keys(alone, t, marks, opt);
-    let decided: Vec<&(LetterKey, GlyphWay)> = cache.ways.values().flat_map(|w| w.letters.iter()).collect();
+    // (By their keys, not in the map's order, which changes from run to run: the first
+    // letter that's the same is the seed, and the same edits should plan the same.)
+    let mut texts: Vec<(&u64, &TextWays)> = cache.ways.iter().collect();
+    texts.sort_unstable_by_key(|w| *w.0);
+    let decided: Vec<&(LetterKey, GlyphWay)> = texts.iter().flat_map(|w| w.1.letters.iter()).collect();
     let seeds: Vec<Option<GlyphWay>> = keys.iter().map(|k| decided.iter().find(|d| d.0.same(k)).map(|d| d.1)).collect();
     let missing: Vec<usize> = (0..keys.len()).filter(|&g| seeds[g].is_none()).collect();
     // (Those that were decided before, and for the others what the text had for that glyph.)

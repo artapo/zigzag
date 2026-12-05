@@ -2134,6 +2134,47 @@ mod tests {
         }
     }
 
+    /// The same edits of a linked text, planned twice from the start as the studio does,
+    /// come out the same both times: what was decided before is found in the same order
+    /// whatever the order of the maps it's kept in.
+    #[test]
+    fn the_same_edits_of_a_linked_text_plan_the_same_every_time() {
+        let run = || {
+            let mut d = Document::empty();
+            let spec = |text: &str, size: f64| TextSpec { text: text.into(), font: "Oswald".into(), size_mm: size, kind: Kind::Satin, ..TextSpec::default() };
+            d.add_lettering(&spec("Before", 8.0), (0.0, -90.0)).unwrap();
+            let mut want = spec("Happy Birthday\nto you, dear\nfriend! Many\nhappy returns", 15.0);
+            let t = d.add_lettering(&want, (0.0, 0.0)).unwrap();
+            let next = d.add_lettering(&spec("Next", 8.0), (0.0, 90.0)).unwrap();
+            d.shapes[t].params.link = Some((3.0, crate::params::Join::Jump));
+            let mut cache = crate::design::PlanCache::default();
+            let mut seen = Vec::new();
+            let mut plan = |d: &Document| {
+                let p = d.plan_cached(&mut cache);
+                seen.push(p.blocks.iter().flat_map(|b| b.runs.iter().map(|r| (r.trim_before, r.pts.len()))).collect::<Vec<_>>());
+            };
+            plan(&d);
+            let mut other = d.lettering(next).unwrap();
+            other.text.push('!');
+            d.set_lettering(next, &other).unwrap();
+            plan(&d);
+            for dx in [3.0, 7.0] {
+                d.transform(&[t], crate::geom::translation(P::new(dx * 10.0, 0.0))).unwrap();
+                plan(&d);
+            }
+            for ch in ['s', 'x', 'y'] {
+                want.text.push(ch);
+                d.set_lettering(t, &want).unwrap();
+                plan(&d);
+            }
+            seen
+        };
+        let first = run();
+        for _ in 0..2 {
+            assert!(run() == first, "planned differently the second time");
+        }
+    }
+
     /// A linked four-line text with an object before it and one after (Oswald's, 3 mm
     /// jump), planned as the studio does, with what it kept, as `edit` leaves it, and
     /// again as it was: the same stitches as the plan made at first.
