@@ -5149,8 +5149,8 @@ fn keep_cuts_no_worse(
 fn plan_hidden(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanCache) -> Design {
     // A hidden object isn't sewn: planned as one that's turned off (so
     // nothing under it is left out for it, and nothing travels under it).
-    if shapes.iter().any(|s| s.params.hidden()) {
-        let shown: Vec<Shape> = shapes
+    let shown: Option<Vec<Shape>> = shapes.iter().any(|s| s.params.hidden()).then(|| {
+        shapes
             .iter()
             .map(|s| {
                 let mut s = s.clone();
@@ -5159,10 +5159,28 @@ fn plan_hidden(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut Plan
                 }
                 s
             })
-            .collect();
-        return plan_shown(name, &shown, opt, cache);
+            .collect()
+    });
+    let shapes = shown.as_deref().unwrap_or(shapes);
+    // Objects joined at their nearest points are kept only where that costs no more
+    // cuts than joining them where each happens to end (as before there were nearest
+    // points): the exit can split a fill, or move where its parts are sewn.
+    let (near, linked) = plan_shown(name, shapes, opt, cache, true);
+    if !linked {
+        return near;
     }
-    plan_shown(name, shapes, opt, cache)
+    let said = (
+        std::mem::take(&mut cache.cut_exits),
+        std::mem::take(&mut cache.refused_links),
+        cache.entry_cut,
+    );
+    let (plain, _) = plan_shown(name, shapes, opt, cache, false);
+    if near.trim_count() <= plain.trim_count() {
+        (cache.cut_exits, cache.refused_links, cache.entry_cut) = said;
+        near
+    } else {
+        plain
+    }
 }
 
 /// Groups of one object sewn together, with where the thread goes in and
@@ -5200,7 +5218,9 @@ fn column_ends(of: Option<&Stretch>, last: bool, group: usize) -> Vec<P> {
         .collect()
 }
 
-fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanCache) -> Design {
+/// The plan, with objects joined by a jump or run linked at their nearest points if
+/// `nearest`; and whether any was.
+fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanCache, nearest: bool) -> (Design, bool) {
     use std::hash::{Hash, Hasher};
     cache.cut_exits.clear();
     cache.refused_links.clear();
@@ -5419,7 +5439,8 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
     // either was told (`end`, `start`).
     let mut link_start: Vec<Option<P>> = vec![None; entries.len()];
     let mut link_end: Vec<Option<P>> = vec![None; entries.len()];
-    for k in 0..entries.len().saturating_sub(1) {
+    let mut linked = false;
+    for k in 0..if nearest { entries.len().saturating_sub(1) } else { 0 } {
         let of = |i: usize| {
             let e = &entries[i];
             let shape = e.joined.as_ref().unwrap_or(&shapes[e.si]);
@@ -5521,6 +5542,7 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
             .end
             .and_then(|t| outline_at(&shape.geometry, t))
             .or(link_end[k]);
+        linked |= link_start[k].is_some() || link_end[k].is_some();
         // What a straight stitch between two of the shape's stitches is
         // hidden under: the outline, grown by as far as a fill's rows
         // reach past it (widened for pull) and a little more, so a row's
@@ -7773,7 +7795,7 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
     let mut k = keep.iter();
     design.stitch_shapes.retain(|_| *k.next().unwrap());
     design.blocks.retain(|b| !b.runs.is_empty());
-    design
+    (design, linked)
 }
 
 /// A run's stitches as the straight lines they lie along: a fill's rows

@@ -2032,6 +2032,22 @@ mod tests {
     }
 
     #[test]
+    fn a_join_from_a_fill_of_two_parts_costs_no_more_cuts_than_before_nearest_points() {
+        // A fill in two parts, joined by a run to a fill 5 mm to its right: one cut
+        // (between the parts) before joins went between the nearest points.
+        let svg = |join: &str| {
+            format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="80mm" height="60mm" viewBox="0 0 80 60"><g fill="black">
+  <path id="a_fill{join}" d="M0,0h15v12h-15z M0,18h15v12h-15z"/>
+  <rect id="b_fill" x="20" y="0" width="20" height="30"/>
+</g></svg>"#
+            )
+        };
+        let trims = |s: String| Document::from_svg(&s, "t", None).unwrap().plan().trim_count();
+        assert_eq!((trims(svg("_join=run")), trims(svg(""))), (1, 2));
+    }
+
+    #[test]
     fn numbering_starts_after_the_numbers_in_the_file() {
         let svg = |ids: &[&str]| {
             let inner: String = ids.iter().map(|id| format!(r#"<g id="{id}"/>"#)).collect();
