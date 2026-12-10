@@ -5610,8 +5610,8 @@ msgid "Underlay at"
 msgstr "Refuerzo en"
 
 #: src/studio/dock.rs
-msgid "Where the underlay sits on the edge, on the same scale as Position: 50 on the line, wherever the satin is"
-msgstr "Dónde queda el refuerzo sobre el borde, en la misma escala que Posición: 50 sobre la línea, esté donde esté el satén"
+msgid "Where the center walk underlay sits on the edge, on the same scale as Position: 50 on the line, wherever the satin is. Contour and zigzag underlay stay under the satin"
+msgstr "Dónde queda el recorrido central sobre el borde, en la misma escala que Posición: 50 sobre la línea, esté donde esté el satén. El refuerzo de contorno y zigzag se queda bajo el satén"
 
 #: src/studio/dock.rs
 msgid "Pattern"

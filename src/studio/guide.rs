@@ -141,7 +141,7 @@ const SETTINGS: &[(&str, &str)] = &[
     ("pull_mm", "**Stitch** panel, [[Pull comp.]]."),
     ("width_mm", "**Stitch** panel: [[Width]] on a satin stroke or border, [[Cover]] on an appliqué, [[Prong]] on a blanket stitch."),
     ("satin_position_pct", "**Stitch** panel, [[Position]] row under [[Width]] (a satin stroke or border)."),
-    ("underlay_position_pct", "**Stitch** panel, [[Underlay at]] row with the underlay's (a satin stroke or border; it shows once the satin is moved off its line)."),
+    ("underlay_position_pct", "**Stitch** panel, [[Underlay at]] row with the underlay's (a satin stroke or border with a center walk underlay; it shows once the satin is moved off its line)."),
     ("split_mm", "**Stitch** panel, [[Auto split]] (satin)."),
     ("lean", "**Stitch** panel, [[Lean]] (satin)."),
     ("even", "**Stitch** panel, [[Stitches]] row: the [[Even]] box (satin)."),

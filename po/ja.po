@@ -5544,8 +5544,8 @@ msgid "Underlay at"
 msgstr "下縫いの位置"
 
 #: src/studio/dock.rs
-msgid "Where the underlay sits on the edge, on the same scale as Position: 50 on the line, wherever the satin is"
-msgstr "下縫いを縁のどこに置くか。位置と同じ目盛りで、50 で線の上。サテンがどこにあっても変わりません"
+msgid "Where the center walk underlay sits on the edge, on the same scale as Position: 50 on the line, wherever the satin is. Contour and zigzag underlay stay under the satin"
+msgstr "センターウォークを縁のどこに置くか。位置と同じ目盛りで、50 で線の上。サテンがどこにあっても変わりません。輪郭とジグザグの下縫いはサテンの下のまま"
 
 #: src/studio/dock.rs
 msgid "Pattern"

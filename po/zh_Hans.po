@@ -5544,8 +5544,8 @@ msgid "Underlay at"
 msgstr "打底位置"
 
 #: src/studio/dock.rs
-msgid "Where the underlay sits on the edge, on the same scale as Position: 50 on the line, wherever the satin is"
-msgstr "打底线相对边缘的位置，与“位置”同一刻度：50 在线上，不论缎面在哪里"
+msgid "Where the center walk underlay sits on the edge, on the same scale as Position: 50 on the line, wherever the satin is. Contour and zigzag underlay stay under the satin"
+msgstr "中心走线相对边缘的位置，与“位置”同一刻度：50 在线上，不论缎面在哪里。轮廓和之字形打底留在缎面下"
 
 #: src/studio/dock.rs
 msgid "Pattern"

@@ -5610,8 +5610,8 @@ msgid "Underlay at"
 msgstr "Unterlage bei"
 
 #: src/studio/dock.rs
-msgid "Where the underlay sits on the edge, on the same scale as Position: 50 on the line, wherever the satin is"
-msgstr "Wo die Unterlage auf dem Rand liegt, auf derselben Skala wie Position: 50 auf der Linie, wo auch immer der Satin liegt"
+msgid "Where the center walk underlay sits on the edge, on the same scale as Position: 50 on the line, wherever the satin is. Contour and zigzag underlay stay under the satin"
+msgstr "Wo der Mittellauf auf dem Rand liegt, auf derselben Skala wie Position: 50 auf der Linie, wo auch immer der Satin liegt. Kontur- und Zickzack-Unterlage bleiben unter dem Satin"
 
 #: src/studio/dock.rs
 msgid "Pattern"
