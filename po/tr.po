@@ -5357,6 +5357,10 @@ msgstr "Kaplama"
 msgid "Satin cover width"
 msgstr "Saten kaplama genişliği"
 
+#: src/studio/dock.rs
+msgid "Where the cover sits on the edge: 0 all outside, 50 centered, 100 all inside. The placement line and the tack-down stay on the edge"
+msgstr "Kaplamanın kenara göre nerede durduğu: 0 tamamen dışarıda, 50 ortada, 100 tamamen içeride. Yerleştirme çizgisi ve teyel kenarda kalır"
+
 #: src/studio/dock.rs src/studio/stitch_edit.rs
 msgid "Underlay"
 msgstr "Alt dikiş"

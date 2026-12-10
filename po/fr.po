@@ -5357,6 +5357,10 @@ msgstr "Recouvrement"
 msgid "Satin cover width"
 msgstr "Largeur du satin de recouvrement"
 
+#: src/studio/dock.rs
+msgid "Where the cover sits on the edge: 0 all outside, 50 centered, 100 all inside. The placement line and the tack-down stay on the edge"
+msgstr "Où le recouvrement se place sur le bord : 0 tout à l'extérieur, 50 centré, 100 tout à l'intérieur. La ligne de placement et le bâti restent sur le bord"
+
 #: src/studio/dock.rs src/studio/stitch_edit.rs
 msgid "Underlay"
 msgstr "Sous-couche"

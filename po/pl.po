@@ -5420,6 +5420,10 @@ msgstr "Pokrycie"
 msgid "Satin cover width"
 msgstr "Szerokość pokrycia satyną"
 
+#: src/studio/dock.rs
+msgid "Where the cover sits on the edge: 0 all outside, 50 centered, 100 all inside. The placement line and the tack-down stay on the edge"
+msgstr "Gdzie pokrycie leży względem krawędzi: 0 całkiem na zewnątrz, 50 na środku, 100 całkiem wewnątrz. Linia umieszczenia i fastryga zostają na krawędzi"
+
 #: src/studio/dock.rs src/studio/stitch_edit.rs
 msgid "Underlay"
 msgstr "Podkład"

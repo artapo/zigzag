@@ -5357,6 +5357,10 @@ msgstr "Cobertura"
 msgid "Satin cover width"
 msgstr "Largura do cetim de cobertura"
 
+#: src/studio/dock.rs
+msgid "Where the cover sits on the edge: 0 all outside, 50 centered, 100 all inside. The placement line and the tack-down stay on the edge"
+msgstr "Onde a cobertura fica em relação à borda: 0 toda para fora, 50 centrada, 100 toda para dentro. A linha de posicionamento e o alinhavo ficam na borda"
+
 #: src/studio/dock.rs src/studio/stitch_edit.rs
 msgid "Underlay"
 msgstr "Reforço"

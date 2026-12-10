@@ -5294,6 +5294,10 @@ msgstr "덮개"
 msgid "Satin cover width"
 msgstr "새틴 덮개 폭"
 
+#: src/studio/dock.rs
+msgid "Where the cover sits on the edge: 0 all outside, 50 centered, 100 all inside. The placement line and the tack-down stay on the edge"
+msgstr "덮개가 가장자리의 어디에 놓이는지. 0이면 완전히 바깥, 50이면 가운데, 100이면 완전히 안쪽. 배치선과 가봉은 가장자리에 그대로"
+
 #: src/studio/dock.rs src/studio/stitch_edit.rs
 msgid "Underlay"
 msgstr "언더레이"

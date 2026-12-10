@@ -2924,6 +2924,10 @@ fn applique_runs(rings: &[Polyline], shape: &Shape, opt: &PlanOptions) -> ShapeR
         })
         .collect();
     let w = mm(p.width.unwrap_or(defaults::APPLIQUE_WIDTH));
+    // (The cover at its position on the edge, its underlay at its own;
+    // the placement line and the tack-down stay on the edge, where the
+    // fabric is cut.)
+    let (at, under) = (p.satin_position_pct() / 100.0, p.underlay_position_pct() / 100.0);
     let cover_params = SatinParams {
         spacing: mm(p.satin_spacing_for(f, w / 10.0)),
         pull: mm(p.satin_pull(f)),
@@ -2941,10 +2945,9 @@ fn applique_runs(rings: &[Polyline], shape: &Shape, opt: &PlanOptions) -> ShapeR
     let cover: Vec<Piece> = closed
         .iter()
         .map(|r| {
-            Piece::fixed(satin::column(
-                &satin::rails_from_centerline(r, true, w),
-                &cover_params,
-            ))
+            let (at, under) = if is_hole(&closed, r) { (1.0 - at, 1.0 - under) } else { (at, under) };
+            let sp = SatinParams { underlay_shift: satin::underlay_shift(r, true, at, under), ..cover_params.clone() };
+            Piece::fixed(satin::column(&satin::rails_from_centerline_at(r, true, w, at), &sp))
         })
         .collect();
     // (One step alone, once the appliqué is broken apart: its stops are
@@ -3742,7 +3745,11 @@ impl Kept {
 pub fn line_reach(s: &Shape) -> f64 {
     let p = &s.params;
     let moved = |w: f64| {
-        if p.kind == Some(Kind::Satin) { w * (p.satin_position_pct() / 100.0 - 0.5).abs() } else { 0.0 }
+        if matches!(p.kind, Some(Kind::Satin | Kind::Applique)) {
+            w * (p.satin_position_pct() / 100.0 - 0.5).abs()
+        } else {
+            0.0
+        }
     };
     match &s.geometry {
         Geometry::Stroke { width, .. } => {
@@ -3764,7 +3771,8 @@ pub fn line_reach(s: &Shape) -> f64 {
         }
         // (A Blanket round a shape points its prongs in: nothing outside.)
         Geometry::Fill { .. } if p.kind == Some(Kind::Applique) => {
-            p.width.map(mm).unwrap_or(mm(defaults::APPLIQUE_WIDTH)) / 2.0
+            let w = p.width.map(mm).unwrap_or(mm(defaults::APPLIQUE_WIDTH));
+            w / 2.0 + moved(w)
         }
         Geometry::Fill { .. } => 0.0,
     }
@@ -11103,6 +11111,38 @@ mod tests {
         line.params.underlay_position = Some(0.0);
         let ys = under_ys(&line);
         assert!(ys.iter().all(|&y| (y - 65.0).abs() < 1e-6), "past the line: {ys:?}");
+    }
+
+    #[test]
+    fn an_applique_cover_takes_its_position_and_its_underlay_its_own() {
+        // A 30 mm square, its 3 mm cover all outside the edge.
+        let mut s = shape(fill(sq(0.0, 0.0, 300.0)), Kind::Applique, [0; 3]);
+        s.params.width = Some(3.0);
+        s.params.underlay = Some(true);
+        let opt = PlanOptions::default();
+        let runs = |s: &Shape| -> Vec<Vec<Polyline>> {
+            let Geometry::Fill { rings, .. } = &s.geometry else { unreachable!() };
+            applique_runs(rings, s, &opt).groups.iter().map(|g| g.iter().map(|p| p.pts.clone()).collect()).collect()
+        };
+        let centered = runs(&s);
+        s.params.satin_position = Some(0.0);
+        let outside = runs(&s);
+        // (The placement line and the tack-down stay on the cut edge.)
+        assert_eq!(centered[..2], outside[..2]);
+        // How far outside the square a point is (negative: inside).
+        let out = |q: &P| (-q.x).max(q.x - 300.0).max(-q.y).max(q.y - 300.0);
+        let cover: Vec<&P> = outside[2].iter().flatten().collect();
+        // (Its stitches pulled out past the edge, as every satin's are.)
+        let pull = mm(s.params.satin_pull(&opt.fabric));
+        let least = cover.iter().map(|q| out(q)).fold(f64::INFINITY, f64::min);
+        assert!(least > -pull - 0.5, "the cover is outside: {least}, pull {pull}");
+        assert!(cover.iter().any(|q| out(q) > 25.0));
+        s.params.underlay_position = Some(0.0);
+        assert_ne!(runs(&s)[2], outside[2], "its underlay moves on its own");
+        s.params.underlay = Some(false);
+        let bare = runs(&s);
+        s.params.underlay_position = None;
+        assert_eq!(runs(&s)[2], bare[2], "nothing to move without one");
     }
 
     #[test]

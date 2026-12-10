@@ -5357,6 +5357,10 @@ msgstr "Dekking"
 msgid "Satin cover width"
 msgstr "Breedte satijnen dekrand"
 
+#: src/studio/dock.rs
+msgid "Where the cover sits on the edge: 0 all outside, 50 centered, 100 all inside. The placement line and the tack-down stay on the edge"
+msgstr "Waar de dekking op de rand ligt: 0 helemaal buiten, 50 in het midden, 100 helemaal binnen. De plaatsingslijn en de rijgsteek blijven op de rand"
+
 #: src/studio/dock.rs src/studio/stitch_edit.rs
 msgid "Underlay"
 msgstr "Onderlaag"

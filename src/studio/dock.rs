@@ -6934,6 +6934,7 @@ impl Studio {
                         0.1,
                         tr("Satin cover width"),
                     );
+                    position_row(fm, &mixed, pr, tr("Where the cover sits on the edge: 0 all outside, 50 centered, 100 all inside. The placement line and the tack-down stay on the edge"));
                 }
                 if cover && fm.advanced(pr.spacing.is_some() || mixed.has(Setting::Spacing)) {
                     set_row(
@@ -6955,6 +6956,13 @@ impl Studio {
                         let clicked = underlay_box(ui, pr, tr("Under the cover"), many);
                         mixed.set(Setting::Underlay, clicked);
                     });
+                }
+                if cover
+                    && underlay_moves(pr, &mixed)
+                    && (pr.underlay_on() || mixed.has(Setting::UnderlayPosition))
+                    && fm.advanced(pr.underlay_position.is_some() || mixed.has(Setting::UnderlayPosition))
+                {
+                    underlay_position_row(fm, &mixed, pr);
                 }
             }
             Kind::Manual => {}
@@ -10487,6 +10495,7 @@ mod tests {
     fn the_underlay_position_shows_once_the_satin_is_moved_off_its_line() {
         let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
               <path id="line_satin" d="M10 10 L90 10" fill="none" stroke="#000" stroke-width="3"/>
+              <rect id="patch_applique" x="20" y="30" width="40" height="40" fill="#123456"/>
             </svg>"##;
         let doc = zigzag::document::Document::from_svg(svg, "t", None).unwrap();
         let mut h = Harness::builder()
@@ -10496,7 +10505,7 @@ mod tests {
         h.state_mut().set_document(doc);
         h.run_steps(3);
         let row = |h: &Harness<'_, Studio>| h.query_all_by_label("Underlay at").count() > 0;
-        for i in [0] {
+        for i in [0, 1] {
             h.state_mut().set_selection(&[i]);
             h.run_steps(3);
             assert!(!row(&h), "{i}: centered, its underlay is where it always was");
@@ -14149,8 +14158,8 @@ fn set_row(
     mixed.set(s, set);
 }
 
-/// A satin's Position row (see [`Params::satin_position`]): a stroke's
-/// or a border's.
+/// A satin's Position row (see [`Params::satin_position`]): a stroke's,
+/// a border's or an appliqué cover's.
 fn position_row(fm: &mut Form, mixed: &Mixed, pr: &mut Params, tip: &str) {
     let def = zigzag::params::defaults::SATIN_POSITION_PCT;
     set_row(fm, mixed, Setting::Position, tr("Position"), &mut pr.satin_position, def, 0.0..=100.0, " %", 1.0, tip);

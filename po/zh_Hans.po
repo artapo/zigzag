@@ -5294,6 +5294,10 @@ msgstr "覆盖"
 msgid "Satin cover width"
 msgstr "缎纹覆盖宽度"
 
+#: src/studio/dock.rs
+msgid "Where the cover sits on the edge: 0 all outside, 50 centered, 100 all inside. The placement line and the tack-down stay on the edge"
+msgstr "覆盖相对边缘的位置：0 完全在外侧，50 居中，100 完全在内侧。定位线和固定线留在边缘上"
+
 #: src/studio/dock.rs src/studio/stitch_edit.rs
 msgid "Underlay"
 msgstr "打底"

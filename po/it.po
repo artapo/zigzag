@@ -5357,6 +5357,10 @@ msgstr "Copertura"
 msgid "Satin cover width"
 msgstr "Larghezza copertura punto piatto"
 
+#: src/studio/dock.rs
+msgid "Where the cover sits on the edge: 0 all outside, 50 centered, 100 all inside. The placement line and the tack-down stay on the edge"
+msgstr "Dove sta la copertura rispetto al bordo: 0 tutta fuori, 50 centrata, 100 tutta dentro. La linea di posizionamento e l'imbastitura restano sul bordo"
+
 #: src/studio/dock.rs src/studio/stitch_edit.rs
 msgid "Underlay"
 msgstr "Sottopunto"

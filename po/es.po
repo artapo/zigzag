@@ -5357,6 +5357,10 @@ msgstr "Cubierta"
 msgid "Satin cover width"
 msgstr "Anchura de la cubierta de satén"
 
+#: src/studio/dock.rs
+msgid "Where the cover sits on the edge: 0 all outside, 50 centered, 100 all inside. The placement line and the tack-down stay on the edge"
+msgstr "Dónde queda la cubierta sobre el borde: 0 toda por fuera, 50 centrada, 100 toda por dentro. La línea de colocación y el hilvanado se quedan en el borde"
+
 #: src/studio/dock.rs src/studio/stitch_edit.rs
 msgid "Underlay"
 msgstr "Refuerzo"

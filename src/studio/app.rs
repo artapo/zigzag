@@ -3677,13 +3677,11 @@ impl Setting {
                     && width(a) != width(b)
             }
             Setting::Position => {
-                kind == Kind::Satin
-                    && both(&satin_on_its_line)
+                (kind == Kind::Applique || kind == Kind::Satin && both(&satin_on_its_line))
                     && p.satin_position_pct() != q.satin_position_pct()
             }
             Setting::UnderlayPosition => {
-                kind == Kind::Satin
-                    && both(&satin_on_its_line)
+                (kind == Kind::Applique || kind == Kind::Satin && both(&satin_on_its_line))
                     && p.underlay_position_pct() != q.underlay_position_pct()
             }
             Setting::Motif => p.motif != q.motif,
