@@ -6745,11 +6745,12 @@ impl Studio {
                         tr("How far inside the edge the underlay runs; 0 puts it on the edge"),
                     );
                 }
-                // (Only once the satin is moved off its line: its underlay
+                // (Only once the satin is moved off its line: its center walk
                 // stays on the line unless it's moved too.)
                 if on_its_line
                     && underlay_moves(pr, &mixed)
-                    && (pr.satin_underlay_for(&f, satin_width) != 0 || mixed.has(Setting::UnderlayPosition))
+                    && (pr.satin_underlay_for(&f, satin_width) & underlay::CENTER != 0
+                        || mixed.has(Setting::UnderlayPosition))
                     && fm.advanced(pr.underlay_position.is_some() || mixed.has(Setting::UnderlayPosition))
                 {
                     underlay_position_row(fm, &mixed, pr);
@@ -10513,6 +10514,11 @@ mod tests {
             h.run_steps(3);
             assert!(row(&h), "{i}: moved, the underlay's own position is offered");
         }
+        // A wide satin's contour and zigzag underlay stay under it: no row.
+        h.state_mut().set_selection(&[0]);
+        h.state_mut().ed.doc.shapes[0].params.width = Some(6.0);
+        h.run_steps(3);
+        assert!(!row(&h), "no center walk to move");
     }
 
     #[test]
@@ -14187,7 +14193,7 @@ fn underlay_position_row(fm: &mut Form, mixed: &Mixed, pr: &mut Params) {
         0.0..=100.0,
         " %",
         1.0,
-        tr("Where the underlay sits on the edge, on the same scale as Position: 50 on the line, wherever the satin is"),
+        tr("Where the center walk underlay sits on the edge, on the same scale as Position: 50 on the line, wherever the satin is. Contour and zigzag underlay stay under the satin"),
     );
 }
 

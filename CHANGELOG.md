@@ -2,11 +2,12 @@
 
 ## Unreleased
 
-- A satin moved off its line (Position) keeps its underlay on the line
-  instead of taking it along, and the underlay has a position of its own
-  on the same 0 to 100% scale: the Underlay at row, shown once the
+- A satin moved off its line (Position) keeps its center walk underlay on
+  the line instead of taking it along, and the walk has a position of its
+  own on the same 0 to 100% scale: the Underlay at row, shown once the
   satin is moved, and `underlay_position_pct` in the agent tools. Set it
-  to the satin's position to have the underlay under the column's middle.
+  to the satin's position to have the walk under the column's middle. Its
+  contour and zigzag underlay stay under the column, which covers them.
 - An appliqué's satin cover takes a Position too (a row under Cover), and
   its underlay the underlay position. The placement line and the
   tack-down stay on the edge, where the fabric is cut.

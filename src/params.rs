@@ -346,8 +346,9 @@ pub struct Params {
     /// outside (right of the way an open line runs), 50 centered, 100 all
     /// inside (left); None: 50. `pos=80` in an id.
     pub satin_position: Option<f64>,
-    /// Where that satin's underlay sits on the same line, on the same
-    /// scale, whatever its position: None: 50, on the line. `upos=80` in
+    /// Where that satin's center walk underlay sits on the same line, on
+    /// the same scale, whatever its position: None: 50, on the line. (Its
+    /// contour and zigzag underlay stay under the column.) `upos=80` in
     /// an id.
     pub underlay_position: Option<f64>,
     pub repeats: Option<u32>,

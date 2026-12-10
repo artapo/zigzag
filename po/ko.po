@@ -5548,8 +5548,8 @@ msgid "Underlay at"
 msgstr "언더레이 위치"
 
 #: src/studio/dock.rs
-msgid "Where the underlay sits on the edge, on the same scale as Position: 50 on the line, wherever the satin is"
-msgstr "언더레이가 가장자리의 어디에 놓이는지. 위치와 같은 눈금으로, 50이면 선 위. 새틴이 어디에 있든 그대로"
+msgid "Where the center walk underlay sits on the edge, on the same scale as Position: 50 on the line, wherever the satin is. Contour and zigzag underlay stay under the satin"
+msgstr "중앙 언더레이가 가장자리의 어디에 놓이는지. 위치와 같은 눈금으로, 50이면 선 위. 새틴이 어디에 있든 그대로. 윤곽과 지그재그 언더레이는 새틴 아래에 그대로"
 
 #: src/studio/dock.rs
 msgid "Pattern"
