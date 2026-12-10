@@ -5224,10 +5224,6 @@ msgstr "Rimuovi l'ultimo filo"
 msgid "one"
 msgstr "uno"
 
-#: src/studio/dock.rs src/studio/layout.rs
-msgid "Position"
-msgstr "Posizione"
-
 #: src/studio/dock.rs
 msgid "Where the satin sits on the edge: 0 all outside, 50 centered, 100 all inside. On an open line, 100 is left of the way it was drawn"
 msgstr "Dove sta il raso rispetto al bordo: 0 tutto fuori, 50 centrato, 100 tutto dentro. Su una linea aperta, 100 è a sinistra del verso in cui è stata disegnata"
@@ -5604,6 +5600,18 @@ msgstr "Nessuno"
 #: src/studio/dock.rs src/studio/settings.rs
 msgid "Automatic"
 msgstr "Automatico"
+
+#: src/studio/dock.rs src/studio/layout.rs
+msgid "Position"
+msgstr "Posizione"
+
+#: src/studio/dock.rs
+msgid "Underlay at"
+msgstr "Sottopunto a"
+
+#: src/studio/dock.rs
+msgid "Where the underlay sits on the edge, on the same scale as Position: 50 on the line, wherever the satin is"
+msgstr "Dove sta il sottopunto rispetto al bordo, sulla stessa scala di Posizione: 50 sulla linea, ovunque sia il raso"
 
 #: src/studio/dock.rs
 msgid "Pattern"

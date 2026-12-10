@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- A satin moved off its line (Position) keeps its underlay on the line
+  instead of taking it along, and the underlay has a position of its own
+  on the same 0 to 100% scale: the Underlay at row, shown once the
+  satin is moved, and `underlay_position_pct` in the agent tools. Set it
+  to the satin's position to have the underlay under the column's middle.
+
 ## 0.1.20 — 2026-12-08
 
 - Trace Image keeps a picture's shading and leaves no gaps. Shaded art

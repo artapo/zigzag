@@ -3901,6 +3901,14 @@ mod tests {
         assert_eq!(s.ed.doc.shapes[0].params.satin_position, Some(0.0));
         ok(s.run_tool("set_object", &json!({ "object": 0, "satin_position_pct": null })));
         assert_eq!(s.ed.doc.shapes[0].params.satin_position, None);
+        // The underlay's own, apart from it.
+        assert_eq!(s.object_json(0)["settings"]["underlay_position_pct"], json!(50.0));
+        ok(s.run_tool("set_object", &json!({ "object": 0, "satin_position_pct": 100, "underlay_position_pct": 120 })));
+        assert_eq!(s.ed.doc.shapes[0].params.underlay_position, Some(100.0));
+        assert_eq!(s.object_json(0)["settings"]["underlay_position_pct"], json!(100.0));
+        ok(s.run_tool("set_object", &json!({ "object": 0, "underlay_position_pct": null })));
+        assert_eq!(s.ed.doc.shapes[0].params.underlay_position, None);
+        assert_eq!(s.ed.doc.shapes[0].params.satin_position, Some(100.0));
     }
 
     #[test]

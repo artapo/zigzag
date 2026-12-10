@@ -5224,10 +5224,6 @@ msgstr "Remover a última linha"
 msgid "one"
 msgstr "uma"
 
-#: src/studio/dock.rs src/studio/layout.rs
-msgid "Position"
-msgstr "Posição"
-
 #: src/studio/dock.rs
 msgid "Where the satin sits on the edge: 0 all outside, 50 centered, 100 all inside. On an open line, 100 is left of the way it was drawn"
 msgstr "Onde o cetim fica em relação à borda: 0 todo para fora, 50 centrado, 100 todo para dentro. Numa linha aberta, 100 fica à esquerda do sentido em que ela foi desenhada"
@@ -5604,6 +5600,18 @@ msgstr "Nenhum"
 #: src/studio/dock.rs src/studio/settings.rs
 msgid "Automatic"
 msgstr "Automático"
+
+#: src/studio/dock.rs src/studio/layout.rs
+msgid "Position"
+msgstr "Posição"
+
+#: src/studio/dock.rs
+msgid "Underlay at"
+msgstr "Reforço em"
+
+#: src/studio/dock.rs
+msgid "Where the underlay sits on the edge, on the same scale as Position: 50 on the line, wherever the satin is"
+msgstr "Onde o reforço fica em relação à borda, na mesma escala da Posição: 50 sobre a linha, esteja o cetim onde estiver"
 
 #: src/studio/dock.rs
 msgid "Pattern"

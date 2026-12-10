@@ -51,6 +51,11 @@ pub struct SatinParams {
     pub underlay_inset: f64,
     /// Underlay stitch length, units.
     pub run_len: f64,
+    /// How far the underlay is moved across the column toward rail a, as
+    /// a share of its width (0: under the column's middle; negative,
+    /// toward rail b). A column moved off its line keeps its underlay
+    /// where that's said to be: see [`underlay_shift`].
+    pub underlay_shift: f64,
     /// Shorten alternate stitches where needle points on a rail crowd together.
     pub short_stitches: bool,
     /// Split top stitches longer than this, units (auto-split for wide columns).
@@ -1004,6 +1009,17 @@ fn underlay_and_top(r: &Rails, p: &SatinParams) -> (Polyline, bool, Top) {
     let mut out: Polyline = Vec::new();
     // Where the needle is: start (false) or end (true) of the column.
     let mut at_end = false;
+    // (Every pass, moved across the column as far as it's said to be.)
+    let under_pairs = |r: &Rails, step: f64| {
+        let mut ps = pairs(r, step);
+        if p.underlay_shift != 0.0 {
+            for (a, b) in &mut ps {
+                let d = (*a - *b) * p.underlay_shift;
+                (*a, *b) = (*a + d, *b + d);
+            }
+        }
+        ps
+    };
     let inset = |a: P, b: P| {
         let w = a.dist(b);
         // A quarter of the width at most: past it the two sides would meet
@@ -1013,7 +1029,7 @@ fn underlay_and_top(r: &Rails, p: &SatinParams) -> (Polyline, bool, Top) {
     };
 
     if p.underlay & underlay::CENTER != 0 {
-        let mut pass: Polyline = pairs(r, p.run_len)
+        let mut pass: Polyline = under_pairs(r, p.run_len)
             .into_iter()
             .map(|(a, b)| a.lerp(b, 0.5))
             .collect();
@@ -1024,7 +1040,7 @@ fn underlay_and_top(r: &Rails, p: &SatinParams) -> (Polyline, bool, Top) {
         at_end = !at_end;
     }
     if p.underlay & underlay::CONTOUR != 0 {
-        let ps: Vec<(P, P)> = pairs(r, p.run_len)
+        let ps: Vec<(P, P)> = under_pairs(r, p.run_len)
             .into_iter()
             .map(|(a, b)| inset(a, b))
             .collect();
@@ -1041,7 +1057,7 @@ fn underlay_and_top(r: &Rails, p: &SatinParams) -> (Polyline, bool, Top) {
     }
     if p.underlay & underlay::ZIGZAG != 0 {
         let mut pass: Polyline = Vec::new();
-        for (i, (a, b)) in pairs(r, ZIGZAG_UNDERLAY_SPACING)
+        for (i, (a, b)) in under_pairs(r, ZIGZAG_UNDERLAY_SPACING)
             .into_iter()
             .map(|(a, b)| inset(a, b))
             .enumerate()
@@ -1544,6 +1560,15 @@ pub fn left_is_inside(ring: &[P]) -> bool {
 /// Rails for a satin of `width` along a single centerline.
 pub fn rails_from_centerline(line: &[P], closed: bool, width: f64) -> Rails {
     rails_from_centerline_at(line, closed, width, 0.5)
+}
+
+/// [`SatinParams::underlay_shift`] for the rails
+/// [`rails_from_centerline_at`] makes of `line` at `position`, its underlay
+/// at `underlay_position` on the same scale: where the underlay of a column
+/// moved off its line goes instead of with it.
+pub fn underlay_shift(line: &[P], closed: bool, position: f64, underlay_position: f64) -> f64 {
+    let side = if closed && !left_is_inside(line) { -1.0 } else { 1.0 };
+    (position - underlay_position) * side
 }
 
 /// [`rails_from_centerline`], the column moved off the line: `position` 0
@@ -2270,6 +2295,7 @@ mod tests {
             underlay,
             underlay_inset: UNDERLAY_INSET,
             run_len: 25.0,
+            underlay_shift: 0.0,
             short_stitches: true,
             split: None,
             style: Default::default(),
@@ -2363,6 +2389,37 @@ mod tests {
         let back: Vec<P> = line.iter().rev().copied().collect();
         let flipped = ys(&rails_from_centerline_at(&back, false, 30.0, 1.0));
         assert!(flipped.iter().all(|&y| y >= 50.0 - 1e-6), "{flipped:?}");
+    }
+
+    #[test]
+    fn underlay_shift_keeps_the_underlay_on_the_line_wherever_the_column_is() {
+        let c = P::new(100.0, 100.0);
+        let ring = circle(60.0);
+        let back: Vec<P> = ring.iter().rev().copied().collect();
+        for r in [&ring, &back] {
+            for pos in [0.0, 1.0] {
+                let rails = rails_from_centerline_at(r, true, 20.0, pos);
+                // On the line (0.5), and at the column's own middle (`pos`).
+                for (under, want) in [(0.5, 60.0), (pos, if pos > 0.5 { 50.0 } else { 70.0 })] {
+                    let p = SatinParams {
+                        underlay_shift: underlay_shift(r, true, pos, under),
+                        ..params(underlay::CENTER)
+                    };
+                    let (pass, _, _) = underlay_and_top(&rails, &p);
+                    assert!(!pass.is_empty());
+                    assert!(
+                        pass.iter().all(|q| (q.dist(c) - want).abs() < 0.5),
+                        "pos {pos}, underlay {under}: want {want}"
+                    );
+                }
+            }
+        }
+        // An open line: drawn left to right, 1 is up.
+        let line = [P::new(0.0, 50.0), P::new(200.0, 50.0)];
+        let rails = rails_from_centerline_at(&line, false, 30.0, 1.0);
+        let p = SatinParams { underlay_shift: underlay_shift(&line, false, 1.0, 0.0), ..params(underlay::CENTER) };
+        let (pass, _, _) = underlay_and_top(&rails, &p);
+        assert!(pass.iter().all(|q| (q.y - 65.0).abs() < 1e-6), "{pass:?}");
     }
 
     #[test]
@@ -3416,6 +3473,7 @@ mod tests {
                             underlay: ul,
                             underlay_inset: UNDERLAY_INSET,
                             run_len: 20.0,
+                            underlay_shift: 0.0,
                             short_stitches: true,
                             split,
                             style,
