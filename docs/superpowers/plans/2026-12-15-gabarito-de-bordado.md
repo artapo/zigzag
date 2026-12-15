@@ -118,7 +118,7 @@
 - [ ] **Step 3: Implementar**
   - `offset_round`: igual a `offset`, com `LineJoin::Round(0.2)`.
   - `stitch_area`: `brush_area(&run.pts, 0.4)` para cada run e cada travessia; `union` de tudo (`FillRule::NonZero`).
-  - `outline`, contorno: `g = offset_round(area, margin)`; arredondar as côncavas por fechamento: `offset_round(&offset_round(&g, EvenOdd, CORNER_MM), EvenOdd, -CORNER_MM)`; ficar com o primeiro anel de cada item de `parts(…)`; `simplify_rings(…, 0.05)`. As quinas convexas saem com raio = folga + 0,2 mm (as junções redondas da dilatação). *(Decisão do plano: abaixo de ~1,8 mm de folga as convexas ficam com esse raio menor. Arredondá-las a 2 mm exigiria invadir a folga ou afastar a linha inteira; ver nota final.)*
+  - `outline`, contorno: `g = offset_round(area, margin)`; arredondar as côncavas por fechamento: `offset_round(&offset_round(&g, EvenOdd, CORNER_MM), EvenOdd, -CORNER_MM)`; ficar com o primeiro anel de cada item de `parts(…)`; `simplify_rings(…, 0.05)`. As quinas convexas saem com raio = folga + 0,2 mm (as junções redondas da dilatação). *(Confirmado pelo usuário: abaixo de ~1,8 mm de folga as convexas ficam com esse raio menor. Arredondá-las a 2 mm exigiria invadir a folga ou afastar a linha inteira; ver nota final.)*
   - `outline`, retângulo: `bounds` ± folga, cantos em arco de `CORNER_MM` (polilinha com passo de 0,2 mm). Com folga 0, o mesmo.
 
 - [ ] **Step 4: Rodar e ver passar.**
@@ -246,6 +246,6 @@
 
 ---
 
-## Nota para o usuário (decisão do plano)
+## Quinas convexas com folga pequena (confirmado pelo usuário em 2026-12-15)
 
 Com folga **abaixo de ~1,8 mm**, as quinas **convexas** do contorno ficam com raio igual a folga + 0,2 mm, menor que 2 mm. Arredondá-las a 2 mm faria a linha entrar na folga ou afastaria o contorno inteiro. As quinas côncavas e o retângulo ficam sempre com 2 mm.
