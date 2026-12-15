@@ -8,6 +8,8 @@ Data: 2026-12-15 · Branch: `dev/template-generator` (a partir de `upstream/main
 
 Quem borda em camisas precisa pôr a peça no lugar certo do bastidor. A ideia é imprimir uma folha **em tamanho real (1:1)** com uma linha que passa **por fora do bordado, a uma folga escolhida** na hora de gerar, e com **marcas de registro no centro vertical e horizontal do bordado**. A pessoa coloca a folha sobre a peça, alinha as marcas com as marcas de centralização que o bastidor já tem, e a peça fica no lugar.
 
+O uso mais comum do usuário é com **patches**: um pano estampado recebe um contorno bordado e fica preso na camisa. O gabarito mostra onde o contorno vai cair em relação ao pano e à camisa, e a cruz marca o ponto exato onde centralizar o bastidor.
+
 Dá certo se a folha impressa tiver a medida exata, se o contorno mostrar onde o bordado vai cair e se as marcas de centro forem fáceis de alinhar.
 
 ## Objetivos
